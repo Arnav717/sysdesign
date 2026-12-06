@@ -1,0 +1,29 @@
+---
+/** Short summary box. Put a Markdown list inside. */
+const { title = 'Key takeaways' } = Astro.props;
+---
+<div class="takeaways not-content">
+	<div class="label">{title}</div>
+	<slot />
+</div>
+<style>
+	.takeaways {
+		margin: 1.75rem 0;
+		padding: 1rem 1.2rem 0.6rem;
+		border: 1px solid var(--sd-line);
+		border-radius: 10px;
+		background: var(--sd-panel);
+	}
+	.label {
+		font-size: 0.72rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--sd-green);
+		font-weight: 600;
+		margin-bottom: 0.5rem;
+	}
+	.takeaways :global(ul) { margin: 0; padding-left: 1.1rem; }
+	.takeaways :global(li) { margin-bottom: 0.4rem; color: var(--sd-text); line-height: 1.6; }
+	.takeaways :global(strong) { color: #f2f4f7; }
+	.takeaways :global(code) { font-size: 0.85em; background: var(--sd-panel-2); padding: 0.1em 0.3em; border-radius: 4px; }
+</style>

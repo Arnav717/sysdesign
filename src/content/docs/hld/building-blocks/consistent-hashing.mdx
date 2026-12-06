@@ -1,0 +1,271 @@
+---
+title: Consistent hashing
+description: How to spread keys across servers so that adding or removing a server moves as few keys as possible. Includes an interactive 3D hash ring.
+sidebar:
+  order: 2
+minutes: 30
+difficulty: intermediate
+companies: [Amazon, Google, Microsoft, Uber, Atlassian, Discord]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import HashRing3D from '../../../../components/viz/HashRing3D.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+When data or traffic is too big for one machine, you split it across many. Each key (a user ID, a cache key, a file name) must go to exactly one server, and every client must agree **which** one, without asking a central directory every time.
+
+**Consistent hashing** is a way to do that so that when servers are **added or removed**, only a **small fraction** of keys have to move. It's used in distributed caches, databases like Cassandra and DynamoDB, load balancers and CDNs.
+
+## The simple way, and why it breaks
+
+The obvious approach: hash the key to a number, then take the remainder by the number of servers.
+
+```text
+server = hash(key) % N
+```
+
+With 4 servers, `hash("user:42") = 73`, and `73 % 4 = 1`, so it goes to server 1. Every client computes the same answer. Simple and even.
+
+Now one server is added (N goes from 4 to 5). Look what happens:
+
+| Key's hash | `% 4` (before) | `% 5` (after) | Moved? |
+|---|---|---|---|
+| 15 | 3 | 0 | **yes** |
+| 22 | 2 | 2 | no |
+| 37 | 1 | 2 | **yes** |
+| 41 | 1 | 1 | no |
+| 58 | 2 | 3 | **yes** |
+| 64 | 0 | 4 | **yes** |
+| 73 | 1 | 3 | **yes** |
+| 89 | 1 | 4 | **yes** |
+
+**6 of 8 keys moved.** In general, going from N to N+1 servers moves about **N/(N+1)** of all keys, so 80% for 4→5 and 99% for 99→100.
+
+Why that's a disaster:
+
+- In a **cache**, a moved key is a **miss**. Adding one server to help with load turns almost every request into a miss, and the database gets hit by everything at once. Adding capacity causes an outage.
+- In a **database**, a moved key means **copying data** between machines. Moving 80% of the data to add one server is absurdly expensive.
+- And when a server **crashes**, N changes too, so the same reshuffle happens at the worst moment.
+
+We want: **adding or removing one server moves only about 1/N of the keys**, just the ones that have to move.
+
+## The idea: put everything on a ring
+
+1. Imagine the output range of the hash function (say 0 to 2³²−1) bent into a **circle**, so the largest value wraps around to 0.
+2. **Hash each server** (by its name or IP) to a position on the ring.
+3. **Hash each key** to a position on the same ring.
+4. A key belongs to the **first server you hit going clockwise** from the key.
+
+That's it. Now play with it below. Drag to rotate. Then:
+
+- Press **Look up a random key** a few times and watch the white dot walk clockwise to its server.
+- Press **+ Add server** and read the message: compare how many keys moved on the ring vs with `hash % N`. Moved keys jump up.
+- Click a server's **×** to remove it and see where its keys go.
+
+<HashRing3D client:only="react" />
+
+## Why only a few keys move
+
+**Adding a server** at some point on the ring: it takes over only the keys between itself and the previous server counter-clockwise. Those keys used to belong to the next server clockwise. **Every other key stays exactly where it was.**
+
+**Removing a server:** only its own keys move, to the next server clockwise. Again, everyone else is untouched.
+
+So on average, adding or removing one server out of N moves about **1/N of the keys**, which is the minimum possible. In the 3D demo you'll usually see something like 10–25% moved on the ring vs 75–85% with modulo.
+
+## Problem: uneven load
+
+With just one point per server, the positions are random, so the gaps between servers are uneven. One server might own 40% of the ring and another 5%. You can see it in the demo's load bars with **1 virtual node**.
+
+There's a second issue: when a server dies, **all** of its keys go to **one** neighbour, which can double that neighbour's load and maybe knock it over too. That's a cascade failure.
+
+## Fix: virtual nodes
+
+Give each physical server **many points** on the ring, for example 100–200, by hashing `"S1#0"`, `"S1#1"`, `"S1#2"`… Each point is a **virtual node** (vnode). A key still goes to the first point clockwise, and that point says which real server owns it.
+
+Switch the demo to **16** virtual nodes and look at the load bars:
+
+- **Load evens out.** With many small slices per server, the randomness averages out. (With 100+ vnodes per server, load is usually within a few percent of ideal.)
+- **When a server dies, its load spreads across all the others**, because its many small slices each fall to a different neighbour. No cascade.
+- **Different-sized machines are easy:** give a server with twice the RAM twice as many vnodes. It gets about twice the keys.
+
+The cost: a bigger lookup table (servers × vnodes entries), which is still tiny: 100 servers × 200 vnodes = 20,000 entries.
+
+## How lookup works in code
+
+Store all vnode positions in a **sorted array**. To find a key's owner, hash the key and **binary search** for the first position that's greater than or equal to it. If you run off the end, wrap to index 0. That's O(log V) per lookup, where V is the number of vnodes.
+
+<Tabs syncKey="lang">
+<TabItem label="Python">
+```python
+import bisect
+import hashlib
+
+class ConsistentHashRing:
+    def __init__(self, vnodes: int = 100):
+        self.vnodes = vnodes
+        self.positions: list[int] = []      # sorted vnode positions on the ring
+        self.owner: dict[int, str] = {}     # position -> physical server
+
+    def _hash(self, key: str) -> int:
+        # first 8 bytes of md5 as an integer: well spread, stable across machines
+        return int.from_bytes(hashlib.md5(key.encode()).digest()[:8], "big")
+
+    def add_server(self, server: str) -> None:
+        for i in range(self.vnodes):
+            pos = self._hash(f"{server}#{i}")
+            bisect.insort(self.positions, pos)
+            self.owner[pos] = server
+
+    def remove_server(self, server: str) -> None:
+        for i in range(self.vnodes):
+            pos = self._hash(f"{server}#{i}")
+            self.positions.remove(pos)
+            del self.owner[pos]
+
+    def get_server(self, key: str) -> str:
+        if not self.positions:
+            raise RuntimeError("no servers")
+        pos = self._hash(key)
+        i = bisect.bisect_left(self.positions, pos)   # first vnode >= pos
+        if i == len(self.positions):                  # past the end: wrap to start
+            i = 0
+        return self.owner[self.positions[i]]
+
+
+ring = ConsistentHashRing()
+for s in ["cache-1", "cache-2", "cache-3"]:
+    ring.add_server(s)
+print(ring.get_server("user:42"))
+```
+</TabItem>
+<TabItem label="Java">
+```java
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
+
+public class ConsistentHashRing {
+    private final int vnodes;
+    // TreeMap keeps positions sorted: position -> physical server
+    private final TreeMap<Long, String> ring = new TreeMap<>();
+
+    public ConsistentHashRing(int vnodes) { this.vnodes = vnodes; }
+
+    private long hash(String key) {
+        try {
+            byte[] d = MessageDigest.getInstance("MD5").digest(key.getBytes(StandardCharsets.UTF_8));
+            long h = 0;
+            for (int i = 0; i < 8; i++) h = (h << 8) | (d[i] & 0xff);
+            return h;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public void addServer(String server) {
+        for (int i = 0; i < vnodes; i++) ring.put(hash(server + "#" + i), server);
+    }
+
+    public void removeServer(String server) {
+        for (int i = 0; i < vnodes; i++) ring.remove(hash(server + "#" + i));
+    }
+
+    public String getServer(String key) {
+        if (ring.isEmpty()) throw new IllegalStateException("no servers");
+        // first vnode at or after the key's position…
+        Map.Entry<Long, String> e = ring.ceilingEntry(hash(key));
+        // …or wrap around to the first vnode on the ring
+        return (e != null ? e : ring.firstEntry()).getValue();
+    }
+
+    public static void main(String[] args) {
+        ConsistentHashRing r = new ConsistentHashRing(100);
+        r.addServer("cache-1");
+        r.addServer("cache-2");
+        r.addServer("cache-3");
+        System.out.println(r.getServer("user:42"));
+    }
+}
+```
+</TabItem>
+</Tabs>
+
+Note that the hash must be **the same on every machine**. Don't use a language's built-in `hashCode()` / `hash()` for this. They can differ between processes (Python randomises `hash()` for strings on every run).
+
+## Replication on the ring
+
+Databases like **Cassandra** and **DynamoDB** also use the ring to decide where **copies** go. With a replication factor of 3, a key is stored on the first server clockwise **and the next 2 distinct physical servers** after it. That list is called the key's **preference list**.
+
+With vnodes, you skip positions that belong to a server already in the list, so the 3 copies always land on 3 different machines (and ideally in 3 different racks or zones).
+
+When a server dies, its keys are still on 2 other servers, so reads keep working while the ring heals.
+
+## Where it's used
+
+| System | How it uses consistent hashing |
+|---|---|
+| **Amazon Dynamo / DynamoDB** | Partitions and replicates data on a ring with virtual nodes (the 2007 Dynamo paper made the technique famous) |
+| **Apache Cassandra** | Token ring; each node owns token ranges (vnodes) |
+| **Memcached clients** | "Ketama" hashing in client libraries picks which cache server holds a key |
+| **Discord, many chat systems** | Route all messages for a channel/guild to the same server |
+| **Load balancers** | Send the same client or session to the same backend ("sticky" routing) with minimal disruption when backends change |
+| **CDNs** | Pick which cache server in a location stores a given URL |
+
+## Alternatives worth knowing
+
+| Approach | Idea | When it's chosen |
+|---|---|---|
+| **Consistent hashing (ring + vnodes)** | First server clockwise | General purpose; supports replication on the ring |
+| **Rendezvous (highest random weight) hashing** | For each key, score every server with `hash(key, server)`; pick the highest | Simple, perfectly even, no ring to keep. But a lookup costs O(N) servers, so it fits small server counts. |
+| **Jump consistent hash** | A tiny math function maps key → bucket 0…N−1 with minimal movement | Very fast and even, no memory. But servers must be numbered, and you can only add or remove at the **end**. |
+| **Fixed hash slots** (Redis Cluster) | Keys hash into 16,384 fixed slots; a table maps slots to nodes | Moving data = reassigning slots. Very explicit control. |
+
+You don't need all of these in an interview. Know the ring with vnodes deeply, and be able to name one alternative.
+
+## In the interview
+
+Consistent hashing usually comes up when you **shard** a cache or database, or when the interviewer asks "what happens when you add a server?"
+
+<Soundbite>
+"To spread keys across cache nodes, I'll use consistent hashing instead of hash mod N. With mod N, adding a node remaps almost every key, which would cause a flood of cache misses. With a hash ring, adding or removing a node only moves about 1/N of the keys. I'll use around 100 to 200 virtual nodes per server so load stays even and a failed node's keys spread across all the others instead of overloading one neighbour."
+</Soundbite>
+
+Likely follow-ups:
+- **"How do you find a key's server quickly?"** Sorted array/tree of positions + binary search, O(log V).
+- **"How do you handle a hot key?"** Consistent hashing spreads *keys*, not *traffic*. A single hot key still lands on one server. Fix it with a local cache or by replicating that key (see [Caching → Hot key](/hld/building-blocks/caching/#hot-key)).
+- **"What about bigger machines?"** More vnodes for bigger machines.
+- **"Who knows the ring layout?"** Either clients get it from a config service (like ZooKeeper / etcd), or nodes share it with each other by **gossip** (Cassandra).
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Saying "consistent hashing" with no explanation.** Explain the *why*: modulo remaps almost everything.
+- **Forgetting virtual nodes.** Without them, load is uneven and failures cascade.
+- **Thinking it fixes hot keys.** It balances many keys; one very hot key is still one server's problem.
+- **Using a non-deterministic hash** (language built-in `hash()` with random seeds).
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'You use hash(key) % N with 9 cache servers and add a 10th. Roughly what fraction of keys move?', options: ['About 10%', 'About 50%', 'About 90%', 'None'], answer: 2, explain: 'Going from N to N+1 with modulo moves about N/(N+1) of keys: 9/10 = 90%. That is the problem consistent hashing solves.' },
+		{ q: 'On a hash ring, which server owns a key?', options: ['The closest server in either direction', 'The first server clockwise from the key', 'The server with the lowest load', 'A random server'], answer: 1, explain: 'By convention, you walk clockwise from the key’s position and the first server you reach owns it.' },
+		{ q: 'With consistent hashing, a server is removed. Which keys move?', options: ['All keys', 'Only the removed server’s keys', 'Half the keys', 'Keys on the next server'], answer: 1, explain: 'Only the keys the removed server owned move, to the next server clockwise. Everyone else stays.' },
+		{ q: 'What do virtual nodes NOT help with?', options: ['Uneven load from random positions', 'Spreading a dead server’s keys across many servers', 'Giving bigger machines more keys', 'One single extremely hot key'], answer: 3, explain: 'Vnodes balance many keys across servers. A single hot key still maps to one owner. You need a local cache or key replication for that.' },
+		{ q: 'How does Cassandra/Dynamo pick 3 servers for replicas of a key?', options: ['Three random servers', 'The owner plus the next 2 distinct physical servers clockwise', 'The 3 least loaded servers', 'The same server 3 times'], answer: 1, explain: 'The preference list is the first N distinct physical nodes clockwise, skipping vnodes of servers already chosen.' },
+	]}
+/>
+
+<Takeaways>
+- `hash(key) % N` remaps **almost all keys** when N changes. That causes cache miss storms and huge data moves.
+- Consistent hashing puts servers and keys on a **ring**. A key belongs to the **first server clockwise**.
+- Adding or removing a server moves only **~1/N** of keys.
+- **Virtual nodes** (100–200 per server) even out load, spread failures, and support different-sized machines.
+- Lookup = **binary search** over sorted positions, O(log V).
+- Used by **Dynamo, Cassandra, Memcached clients, load balancers, CDNs**. Alternatives: rendezvous hashing, jump hash, fixed hash slots (Redis Cluster).
+- It balances **keys**, not a single **hot key**.
+</Takeaways>

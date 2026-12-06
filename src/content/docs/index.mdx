@@ -1,0 +1,61 @@
+---
+title: sysdesign
+description: System design for interviews. High-level and low-level design, explained simply, with interactive and 3D visuals.
+template: splash
+hero:
+  title: System design, made visual.
+  tagline: High-level and low-level design for interviews. Plain English, step-by-step animations, 3D models you can spin, and simulators you can break.
+  actions:
+    - text: Start here
+      link: /start/introduction/
+      icon: right-arrow
+    - text: High-Level Design
+      link: /hld/
+      variant: minimal
+    - text: Low-Level Design
+      link: /lld/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Two tracks
+
+<CardGrid>
+	<Card title="High-Level Design (HLD)" icon="puzzle">
+		How big systems fit together: servers, databases, caches, queues. The "Design YouTube" style of interview.
+		<br /><br />
+		[Open the HLD track →](/hld/)
+	</Card>
+	<Card title="Low-Level Design (LLD)" icon="seti:java">
+		How the code inside one service is shaped: classes, interfaces, design patterns. The "Design a parking lot" style of interview.
+		<br /><br />
+		[Open the LLD track →](/lld/)
+	</Card>
+</CardGrid>
+
+## How each lesson works
+
+<CardGrid>
+	<Card title="Simple words first" icon="open-book">
+		Every idea starts with a plain-English picture before any jargon.
+	</Card>
+	<Card title="Watch it move" icon="rocket">
+		Step-through animations show where each request goes, one hop at a time.
+	</Card>
+	<Card title="Spin it in 3D" icon="laptop">
+		3D models for things that are easier to see than to read, like hash rings and latency.
+	</Card>
+	<Card title="Interview-ready" icon="approve-check">
+		Each lesson ends with what to say in the interview, common mistakes and a quiz.
+	</Card>
+</CardGrid>
+
+## Start with these
+
+<CardGrid>
+	<LinkCard title="The HLD interview framework" href="/hld/foundations/interview-framework/" description="The 7-step plan for any 'design X' question." />
+	<LinkCard title="Caching" href="/hld/building-blocks/caching/" description="Hits, misses, eviction and invalidation, with a live simulator." />
+	<LinkCard title="Consistent hashing" href="/hld/building-blocks/consistent-hashing/" description="The 3D hash ring. Add and remove servers and watch keys move." />
+	<LinkCard title="OOP for LLD" href="/lld/foundations/oop/" description="The four pillars, in Java and Python, with class diagrams." />
+</CardGrid>

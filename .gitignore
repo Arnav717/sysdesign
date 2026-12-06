@@ -1,0 +1,23 @@
+# build output
+dist/
+.astro/
+
+# dependencies
+node_modules/
+
+# logs
+npm-debug.log*
+pnpm-debug.log*
+
+# env
+.env
+.env.*
+
+# local data
+*.db
+*.db-*
+
+# OS / editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

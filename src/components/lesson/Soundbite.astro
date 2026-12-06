@@ -1,0 +1,32 @@
+---
+/** "Say this in the interview": a short, quotable line for the candidate. */
+const { label = 'Say it in the interview' } = Astro.props;
+---
+<div class="soundbite not-content">
+	<div class="label">{label}</div>
+	<div class="body"><slot /></div>
+</div>
+<style>
+	.soundbite {
+		margin: 1.75rem 0;
+		padding: 1rem 1.2rem;
+		border: 1px solid #2b4677;
+		border-radius: 10px;
+		background: linear-gradient(180deg, #121a29, #0f141d);
+	}
+	.label {
+		font-size: 0.72rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--sd-accent);
+		margin-bottom: 0.4rem;
+		font-weight: 600;
+	}
+	.body {
+		color: #e6e8ec;
+		font-size: 1rem;
+		line-height: 1.65;
+	}
+	.body :global(p) { margin: 0; }
+	.body :global(p + p) { margin-top: 0.5rem; }
+</style>

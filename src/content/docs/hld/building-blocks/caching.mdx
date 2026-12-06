@@ -1,0 +1,335 @@
+---
+title: Caching
+description: What caches are, why they work, where they live, read and write patterns, eviction, invalidation, and the classic failure modes, with a 3D latency tower and a live eviction simulator.
+sidebar:
+  order: 1
+minutes: 35
+difficulty: beginner
+companies: [Amazon, Google, Meta, Microsoft, Uber, Netflix, Flipkart, Swiggy]
+---
+
+import LatencyTower3D from '../../../../components/viz/LatencyTower3D.tsx';
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import CacheSim from '../../../../components/viz/CacheSim.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+A **cache** is a small, fast store that keeps copies of data you use often, so you don't have to fetch it from the slow place every time.
+
+Think of studying for an exam. The library has every book (that's your **database**: big, complete, slow to reach). Your desk holds the 5 books you're using right now (that's your **cache**: small, fast, close). Most of the time you just reach for your desk. Only when a book isn't there do you walk to the library, and then you keep it on your desk for next time.
+
+Caching is the single most common tool in system design interviews. Almost every design uses it somewhere.
+
+## Why caching works: the speed gap
+
+Different places to store data have **wildly** different speeds. Reading from memory is thousands of times faster than going over the network to a database. The 3D tower below shows it. Heights use a **log scale**, so each step up is 10× slower.
+
+<LatencyTower3D client:only="react" />
+
+Click through the bars and look at the "if L1 took 1 second" numbers. A database query is like waiting **a month**. A cache in RAM is a couple of **minutes**. That gap is the whole reason caches exist.
+
+Caching works because of two facts about real traffic:
+
+1. **Some data is much more popular than the rest.** A small fraction of products, videos or profiles gets most of the views. (Often called the 80/20 rule: ~20% of the data gets ~80% of the requests.)
+2. **Data is often read many times before it changes.** A profile picture changes once a year but is viewed millions of times.
+
+So a small cache holding the popular data can answer most requests.
+
+## Hits, misses and hit ratio
+
+- **Cache hit**: the data is in the cache. Fast.
+- **Cache miss**: it isn't. Go to the database (slow), then usually store it in the cache.
+- **Hit ratio** = hits ÷ total requests.
+
+The hit ratio decides how much the cache helps:
+
+```text
+Average time = (hit ratio × cache time) + (miss ratio × database time)
+
+Cache 1 ms, database 20 ms:
+  90% hits → 0.9 × 1 + 0.1 × 20 = 2.9 ms
+  99% hits → 0.99 × 1 + 0.01 × 20 = 1.2 ms
+  50% hits → 0.5 × 1 + 0.5 × 20 = 10.5 ms
+```
+
+It also protects the database. At 99% hits, only **1 in 100** requests reaches the database. Going from 90% to 99% cuts database load **10×**. That's often the real reason for a cache: not speed, but **keeping the database alive**.
+
+## Where caches live
+
+Caches exist at almost every layer between the user and the data. A request might pass through several.
+
+| Layer | Example | What it caches | Good for |
+|---|---|---|---|
+| **Browser / app** | HTTP cache, local storage | Images, scripts, API responses | Zero network trips at all |
+| **CDN** | Cloudflare, CloudFront, Akamai | Static files, images, video, some API responses | Users far from your servers |
+| **Load balancer / gateway** | Nginx, Varnish | Whole HTTP responses | Same page for many users |
+| **In-process (local)** | A HashMap, Caffeine, Guava | Hot objects inside your app server's memory | Fastest possible; config, hot keys |
+| **Distributed cache** | Redis, Memcached | Anything: sessions, query results, timelines | Shared by all app servers |
+| **Database** | Buffer pool, query cache | Recently read disk pages | Built in; free |
+
+**Local vs distributed cache** is a classic trade-off:
+
+| | Local (in-process) | Distributed (Redis) |
+|---|---|---|
+| Speed | Fastest (no network) | ~0.5–1 ms (network hop) |
+| Size | Limited by one server's RAM | Can grow to many machines |
+| Shared? | No. Each server has its own copy | Yes. All servers see the same data |
+| Consistency | Copies can differ between servers | One copy, easier to keep correct |
+| Survives app restart? | No | Yes |
+
+Many large systems use **both**: a tiny local cache for the hottest keys, in front of Redis.
+
+## Reading and writing: the patterns
+
+The big design question is: **who talks to the database, and when does the cache get updated?** Step through each pattern below. Use the buttons at the top to switch.
+
+<FlowAnimation
+	client:visible
+	title="Cache patterns"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'app', label: 'App server', x: 120, y: 135, kind: 'server' },
+		{ id: 'cache', label: 'Cache', sub: 'Redis', x: 440, y: 55, kind: 'cache' },
+		{ id: 'db', label: 'Database', x: 440, y: 215, kind: 'db' },
+	]}
+	edges={[['app', 'cache'], ['app', 'db'], ['cache', 'db']]}
+	scenarios={[
+		{ name: 'Cache-aside: hit', steps: [
+			{ caption: 'Cache-aside (also called lazy loading): the app checks the cache first.', from: 'app', to: 'cache', label: 'GET user:42' },
+			{ caption: 'Hit! The cache has it. The database is never touched. Done in about a millisecond.', from: 'cache', to: 'app', tone: 'green', label: 'data', badges: { cache: { text: 'HIT', tone: 'green' } } },
+		] },
+		{ name: 'Cache-aside: miss', steps: [
+			{ caption: 'The app checks the cache first.', from: 'app', to: 'cache', label: 'GET user:42' },
+			{ caption: 'Miss. The cache does not have it.', from: 'cache', to: 'app', tone: 'red', label: 'null', badges: { cache: { text: 'MISS', tone: 'red' } } },
+			{ caption: 'The APP (not the cache) reads from the database.', from: 'app', to: 'db', tone: 'amber', label: 'SELECT' },
+			{ caption: 'The database returns the row. This is the slow part.', from: 'db', to: 'app', tone: 'amber', label: 'row' },
+			{ caption: 'The app stores it in the cache with a TTL (time to live), e.g. 10 minutes. Next read is a hit.', from: 'app', to: 'cache', tone: 'green', label: 'SET ttl=600' },
+		] },
+		{ name: 'Read-through', steps: [
+			{ caption: 'Read-through: the app ONLY ever talks to the cache.', from: 'app', to: 'cache', label: 'GET user:42' },
+			{ caption: 'On a miss, the CACHE itself loads the data from the database.', from: 'cache', to: 'db', tone: 'amber', label: 'load', badges: { cache: { text: 'MISS', tone: 'red' } } },
+			{ caption: 'The database returns the row to the cache, which stores it.', from: 'db', to: 'cache', tone: 'amber', label: 'row' },
+			{ caption: 'The cache returns it to the app. App code stays simple, but you need a cache that supports loaders.', from: 'cache', to: 'app', tone: 'green', label: 'data' },
+		] },
+		{ name: 'Write-through', steps: [
+			{ caption: 'Write-through: every write goes to the cache…', from: 'app', to: 'cache', label: 'SET user:42' },
+			{ caption: '…and the cache writes it to the database right away, before saying OK.', from: 'cache', to: 'db', tone: 'amber', label: 'UPDATE' },
+			{ caption: 'The database confirms.', from: 'db', to: 'cache', tone: 'amber', label: 'ok' },
+			{ caption: 'Only now is the write done. The cache is never stale, but every write pays for both stores.', from: 'cache', to: 'app', tone: 'green', label: 'ok' },
+		] },
+		{ name: 'Write-behind', steps: [
+			{ caption: 'Write-behind (write-back): the app writes to the cache only.', from: 'app', to: 'cache', label: 'SET user:42' },
+			{ caption: 'The cache says OK immediately. Very fast writes.', from: 'cache', to: 'app', tone: 'green', label: 'ok', badges: { cache: { text: 'DIRTY', tone: 'amber' } } },
+			{ caption: 'Later, in the background, the cache flushes changes to the database, often in batches.', from: 'cache', to: 'db', tone: 'amber', label: 'batch write' },
+			{ caption: 'Risk: if the cache crashes before flushing, those writes are LOST. Use only when that is acceptable (e.g. view counters).', from: 'db', to: 'cache', tone: 'red', label: 'ok', badges: { db: { text: 'LATE', tone: 'amber' } } },
+		] },
+		{ name: 'Write-around', steps: [
+			{ caption: 'Write-around: writes go straight to the database, skipping the cache.', from: 'app', to: 'db', tone: 'amber', label: 'UPDATE' },
+			{ caption: 'The database confirms.', from: 'db', to: 'app', tone: 'amber', label: 'ok' },
+			{ caption: 'The app deletes the old cached copy so nobody reads stale data. The next read will miss and reload fresh data.', from: 'app', to: 'cache', tone: 'red', label: 'DEL user:42' },
+		] },
+	]}
+/>
+
+### Comparing the patterns
+
+| Pattern | How it works | Good | Bad | Use when |
+|---|---|---|---|---|
+| **Cache-aside** | App checks cache, on miss loads from DB and fills cache | Simple, flexible. Cache failure doesn't break reads. Only caches what's used. | First read is always slow. App code handles both stores. Can serve stale data. | **The default.** Most read-heavy systems. |
+| **Read-through** | Cache loads from DB on a miss | App code is simpler | Needs a cache with loader support | Same as cache-aside, with a library that supports it |
+| **Write-through** | Write goes to cache and DB together | Cache is always fresh | Slower writes. Caches data that may never be read. | Data that is read right after being written |
+| **Write-behind** | Write to cache, DB later | Very fast writes; batches DB writes | **Can lose data** if the cache dies. Complex. | Counters, likes, analytics: where losing a few updates is OK |
+| **Write-around** | Write to DB, delete from cache | Doesn't fill cache with unread data | Next read after a write is a miss | Data written often but read rarely |
+
+In most interviews, **cache-aside + delete-on-write (write-around)** is the safe, standard answer. Say that, then mention alternatives only if the problem calls for them.
+
+<Soundbite>
+"I'll use a cache-aside pattern with Redis. On a read, we check Redis first; on a miss we load from the database and set it with a TTL. On a write, we update the database and then delete the cache key, so the next read reloads fresh data. That keeps the cache simple and the database stays the source of truth."
+</Soundbite>
+
+## Eviction: when the cache is full
+
+A cache is small on purpose. When it's full and a new item arrives, something must go. The rule for choosing is the **eviction policy**.
+
+| Policy | Evicts… | Good at | Bad at |
+|---|---|---|---|
+| **LRU** (Least Recently Used) | The item not used for the longest time | Most real workloads. **The default.** | A one-time scan of many items flushes out popular ones |
+| **LFU** (Least Frequently Used) | The item used the fewest times | Stable popular items (top products) | Slow to adapt when popularity changes; old "famous" items hang around |
+| **FIFO** (First In, First Out) | The oldest item, regardless of use | Very simple | Evicts popular items just because they're old |
+| **TTL** (Time To Live) | Items past their expiry time | Keeping data fresh | Not a size limit by itself; usually combined with LRU |
+| **Random** | A random item | Almost free to run | Unpredictable |
+
+Try them. The same requests go to all three caches at once. Try the **"Hot key"** preset: notice LFU and LRU keep `A`, but watch what FIFO does. Then try **"Scan"**: a sequence of one-off keys that's bad for all of them.
+
+<CacheSim client:visible />
+
+Things to notice:
+
+- In **Hot key**, `A` is requested every other time. LRU keeps it because it's always recent. LFU keeps it because its count is high. FIFO throws it out just because it got old.
+- In **Scan**, every key is new until the sequence repeats. Hit ratio is terrible for every policy. That's a real problem: a batch job reading every row once can **wipe a cache**. Some systems guard against it (e.g. scan-resistant variants of LRU).
+- In **Burst then repeat**, LFU keeps X and Y because they were popular early. That's LFU's weakness: it remembers the past too well.
+
+### How LRU is built (a favourite interview follow-up)
+
+LRU needs two things to be fast (O(1) for both get and put):
+
+- A **hash map** from key → node, to find any item instantly.
+- A **doubly linked list** ordered by use: most recent at the head, least recent at the tail.
+
+On **get**: find the node via the map, move it to the head. On **put**: add at the head; if full, remove the tail node (and its map entry). This exact problem is "LRU cache" on LeetCode and a common LLD question. We'll build it in the LLD track.
+
+## Invalidation: keeping the cache correct
+
+> "There are only two hard things in Computer Science: cache invalidation and naming things." — Phil Karlton
+
+The data in a cache is a **copy**. When the original changes, the copy is now **stale** (out of date). Your options:
+
+### 1. Time-based expiry (TTL)
+
+Every key gets a time to live, like 5 minutes. After that it disappears and the next read reloads it.
+
+- **Simple**, and it guarantees data is never staler than the TTL.
+- Short TTL = fresher data but more misses. Long TTL = more hits but staler data.
+- **Always set a TTL**, even if you also delete on write. It's your safety net for bugs.
+
+### 2. Delete on write
+
+When data changes, update the database, then **delete** the cache key. The next read reloads it.
+
+Why **delete** and not **update** the cache? Because of races. Imagine two writes at nearly the same time:
+
+1. Request A writes `price = 10` to the database.
+2. Request B writes `price = 12` to the database.
+3. Request B updates the cache to `12`.
+4. Request A (slow network) updates the cache to `10`.
+
+The database says 12 but the cache says 10, **forever** (until the TTL runs out). If both requests had **deleted** the key instead, the next read would load the correct value, 12. Deleting is safe no matter the order.
+
+### 3. Event-based invalidation
+
+The database publishes change events (often via **CDC: change data capture**, reading the database's log). A worker listens and deletes the affected cache keys. This catches **every** change, even ones made by other services or by hand, and keeps cache logic out of app code.
+
+### 4. Versioned keys
+
+Put a version in the key: `product:42:v7`. When the product changes, bump the version to `v8`. Old keys are never read again and simply expire. Very common for static files (`app.3f9a2c.js`) and CDN content.
+
+### How fresh is fresh enough?
+
+This depends on the requirements, which is why you asked about consistency in step 1:
+
+| Data | Staleness OK? | Approach |
+|---|---|---|
+| Like counts, view counts | Seconds to minutes | Long TTL, maybe write-behind |
+| Product description | Minutes | TTL + delete on write |
+| User's own profile right after editing | No ("read your own writes") | Delete on write, or read from DB for the owner for a short time |
+| Bank balance, seat availability, stock | **No** | Don't cache, or cache only for display and always check the DB before acting |
+
+## When caches go wrong
+
+These four problems come up a lot in deep dives. Know their names and fixes.
+
+### Cache stampede (thundering herd)
+
+A very popular key expires. In the next millisecond, **thousands of requests** all miss at once, and all hit the database together to rebuild the same value. The database falls over.
+
+Fixes:
+- **Request coalescing / locking:** the first request to miss takes a lock and rebuilds; the others wait briefly and then read the fresh value. Only one database query.
+- **Early refresh:** refresh popular keys in the background **before** they expire.
+- **Stale-while-revalidate:** keep serving the old value while one request fetches the new one.
+
+### Cache avalanche
+
+**Many** keys expire at the same moment (for example, all were loaded at startup with the same 1-hour TTL). Same result as a stampede, but across lots of keys. Also happens when a whole cache cluster restarts.
+
+Fixes:
+- **Add random jitter to TTLs:** instead of exactly 3600 s, use 3600 ± 300 s, so expiries spread out.
+- **Warm the cache** before sending traffic to a new cache cluster.
+- **Rate-limit** or use circuit breakers in front of the database.
+
+### Cache penetration
+
+Requests for keys that **don't exist** (e.g. `user:-1`, or an attacker requesting random IDs). They always miss the cache, because there's nothing to cache, so every one hits the database.
+
+Fixes:
+- **Cache the "not found" result** too, with a short TTL.
+- Use a **Bloom filter**: a tiny structure that can say "this key definitely doesn't exist" so you skip the database entirely.
+- Validate inputs (reject obviously bad IDs).
+
+### Hot key
+
+One key gets a huge share of traffic (a celebrity's profile, a flash-sale product). Even a cache has limits, and if that key lives on **one** cache node, that node melts.
+
+Fixes:
+- **Local cache** for the hottest keys in each app server (tiny, short TTL).
+- **Replicate the hot key** across several cache nodes: `product:42#1`, `product:42#2`… and pick one at random.
+
+## Distributed caches: Redis vs Memcached
+
+| | Redis | Memcached |
+|---|---|---|
+| Data types | Strings, hashes, lists, sets, sorted sets, streams… | Strings (blobs) only |
+| Persistence | Optional (snapshots, append-only log) | None. Memory only |
+| Replication & failover | Yes | No (client-side only) |
+| Threads | Mainly single-threaded per shard | Multi-threaded |
+| Extras | Pub/sub, Lua scripts, TTL per key, atomic counters | Very simple and fast |
+| Pick it when… | **Default choice.** You need structures like leaderboards (sorted sets) or counters | You need a plain, simple key-value cache at huge scale |
+
+When one cache machine isn't enough, you **split keys across many nodes**. Doing that so that adding a node doesn't reshuffle every key is exactly what **[consistent hashing](/hld/building-blocks/consistent-hashing/)** solves. (Redis Cluster uses a related idea: 16,384 fixed "hash slots" assigned to nodes.)
+
+## What to cache, and what not to
+
+**Good candidates:**
+- Read often, changed rarely: profiles, product pages, config, feature flags.
+- Expensive to compute: timelines, recommendations, aggregated counts, rendered pages.
+- Session data and auth tokens (short TTL).
+
+**Bad candidates:**
+- Data that must be exact right now (balances, inventory you're about to sell).
+- Data read once (a one-time report), which just pollutes the cache.
+- Huge objects that would evict many useful small ones.
+
+## Caching in the interview
+
+When you add a cache, mention these five things, briefly:
+
+1. **What** you're caching, and the key format (`timeline:{userId}`).
+2. **Pattern**: cache-aside on reads, delete on writes.
+3. **TTL** and why that length is OK for the requirements.
+4. **Eviction**: LRU.
+5. **The risk** for this system (stampede on a celebrity, hot keys, staleness) and how you handle it.
+
+That's 30 seconds and covers everything an interviewer looks for.
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Adding a cache with no reason.** Say what problem it solves: latency, database load, or both.
+- **Forgetting invalidation.** Any time you add a cache, the interviewer will ask "what if the data changes?"
+- **Caching data that must be exact** (inventory, balances) without a plan.
+- **Updating the cache on writes** instead of deleting. That causes stale-data races.
+- **No TTL.** Bugs in invalidation then leave stale data forever.
+- **Ignoring cold start:** a new or restarted cache is empty, and all traffic hits the database.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Cache lookups take 1 ms, the database takes 50 ms. What is the average time at a 98% hit ratio?', options: ['About 1 ms', 'About 2 ms', 'About 25 ms', 'About 50 ms'], answer: 1, explain: '0.98 × 1 + 0.02 × 50 = 0.98 + 1 = ~2 ms. Even 2% misses doubles the average, which is why hit ratio matters so much.' },
+		{ q: 'In cache-aside, who loads data from the database on a miss?', options: ['The cache', 'The application', 'The database pushes it', 'The load balancer'], answer: 1, explain: 'In cache-aside, the app reads from the database and fills the cache. In read-through, the cache does it.' },
+		{ q: 'Why delete a cache key on write instead of updating it?', options: ['Deleting is faster', 'Two concurrent writes can leave a stale value in the cache if you update it', 'Redis cannot update keys', 'It saves memory'], answer: 1, explain: 'With updates, writes that arrive out of order can leave the older value in cache. Deleting forces the next read to load the current DB value.' },
+		{ q: 'A popular key expires and 10,000 requests hit the database at once. What is this called, and what helps?', options: ['Cache penetration: Bloom filter', 'Cache stampede: let one request rebuild while others wait', 'Hot key: shard the database', 'Avalanche: use FIFO'], answer: 1, explain: 'That is a stampede (thundering herd). Request coalescing / locking, early refresh, or serving stale while revalidating fix it.' },
+		{ q: 'Which write pattern can lose data if the cache crashes?', options: ['Write-through', 'Write-around', 'Write-behind', 'Cache-aside'], answer: 2, explain: 'Write-behind acknowledges writes before they reach the database. If the cache dies before flushing, those writes are gone.' },
+		{ q: 'Attackers request random user IDs that don’t exist, and the DB gets hammered. Best fix?', options: ['Increase TTL', 'Switch to LFU', 'Cache “not found” results and/or use a Bloom filter', 'Add jitter to TTLs'], answer: 2, explain: 'That is cache penetration. Missing keys never get cached, so cache the miss (short TTL) or reject them with a Bloom filter.' },
+	]}
+/>
+
+<Takeaways>
+- A cache keeps **copies of hot data** in a faster place. It works because some data is far more popular, and data is read more than it changes.
+- **Hit ratio** decides everything. Going from 90% to 99% cuts database load 10×.
+- Default pattern: **cache-aside** reads + **delete on write** + **always a TTL**.
+- Default eviction: **LRU** (hash map + doubly linked list, O(1)).
+- Know the four failure modes: **stampede** (lock / early refresh), **avalanche** (TTL jitter), **penetration** (cache misses / Bloom filter), **hot key** (local cache / replicate the key).
+- Don't cache data that **must be exact right now** without a plan.
+</Takeaways>

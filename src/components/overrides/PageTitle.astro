@@ -1,0 +1,85 @@
+---
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+const data = Astro.locals.starlightRoute.entry.data as {
+	minutes?: number;
+	difficulty?: string;
+	companies?: string[];
+};
+const { minutes, difficulty, companies = [] } = data;
+// Track overview pages (/hld/, /lld/, /start/) show the total for the whole track.
+const topic = Astro.url.pathname.match(/^\/(hld|lld|start)\/$/)?.[0];
+---
+<Default />
+<div class="meta">
+	{minutes && <span>{minutes} min</span>}
+	{difficulty && <span class={`lvl ${difficulty}`}>{difficulty}</span>}
+	{companies.length > 0 && <span>Asked at: {companies.join(' · ')}</span>}
+	<span class="views" data-views data-topic={topic} hidden></span>
+</div>
+<script>
+	const API = '/api/views';
+	const fmt = (n: number) =>
+		n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${n}`;
+
+	async function run() {
+		const el = document.querySelector<HTMLElement>('[data-views]');
+		if (!el) return;
+		const path = location.pathname.endsWith('/') ? location.pathname : location.pathname + '/';
+		const key = `sd-viewed:${path}`;
+		try {
+			let views: number;
+			if (sessionStorage.getItem(key)) {
+				views = (await (await fetch(`${API}?path=${encodeURIComponent(path)}`)).json()).views;
+			} else {
+				const r = await fetch(`${API}/hit`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ path }),
+				});
+				if (!r.ok) return;
+				views = (await r.json()).views;
+				sessionStorage.setItem(key, '1');
+			}
+			const topic = el.dataset.topic;
+			if (topic) {
+				const t = (await (await fetch(`${API}?prefix=${encodeURIComponent(topic)}`)).json()).views;
+				el.textContent = `${fmt(t)} views across this track`;
+			} else {
+				el.textContent = `${fmt(views)} ${views === 1 ? 'view' : 'views'}`;
+			}
+			el.hidden = false;
+		} catch {
+			/* counter is optional: stay hidden if the API is unreachable */
+		}
+	}
+	run();
+	document.addEventListener('astro:page-load', run);
+</script>
+<style>
+	.meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.9rem;
+	}
+	.meta:not(:has(span:not([hidden]))) {
+		display: none;
+	}
+	.meta span {
+		font-size: 0.76rem;
+		color: var(--sd-dim);
+		border: 1px solid var(--sd-line);
+		border-radius: 999px;
+		padding: 0.15rem 0.65rem;
+	}
+	.meta span[hidden] {
+		display: none;
+	}
+	.lvl.beginner { color: var(--sd-green); border-color: #234a35; }
+	.lvl.intermediate { color: var(--sd-amber); border-color: #4a3c23; }
+	.lvl.advanced { color: var(--sd-red); border-color: #4a2323; }
+	.views::before {
+		content: '◉ ';
+		color: var(--sd-accent);
+	}
+</style>

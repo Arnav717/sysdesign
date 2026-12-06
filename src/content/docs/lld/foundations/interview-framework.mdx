@@ -1,0 +1,404 @@
+---
+title: The LLD interview framework
+description: How to go from a vague question like "Design a parking lot" to a class diagram and working code, step by step.
+sidebar:
+  order: 1
+minutes: 25
+difficulty: beginner
+companies: [Amazon, Microsoft, Uber, Flipkart, Swiggy, Atlassian, Adobe, Walmart]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Timeline from '../../../../components/viz/Timeline.tsx';
+import ClassDiagram from '../../../../components/viz/ClassDiagram.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+In a Low-Level Design (LLD) interview, you get a small, real-world system ("Design a parking lot", "Design Splitwise", "Design an elevator") and turn it into **classes, relationships and code**. The interviewer wants to see whether your code would be **easy to read, test and change** if it were a real project.
+
+Like HLD, the best way through is a fixed plan. This lesson teaches it using a **parking lot** as the running example.
+
+## Two formats you'll meet
+
+| | OOD discussion round | Machine coding round |
+|---|---|---|
+| **Length** | 45–60 min | 90–120 min (sometimes take-home) |
+| **Output** | Class diagram + key methods, some code | **Complete, running code** with a small demo |
+| **Focus** | Modelling, principles, patterns, trade-offs | Clean working code, structure, edge cases |
+| **Common at** | Amazon, Microsoft, Uber, Atlassian, Adobe | Flipkart, Swiggy, PhonePe, Razorpay, many startups |
+
+The plan below works for both. In a machine coding round you simply spend more time in steps 4–5.
+
+## The plan at a glance
+
+<Timeline
+	client:visible
+	title="A 60-minute LLD interview"
+	phases={[
+		{ name: '1. Requirements', minutes: 6, goal: 'Agree exactly what the system must do.', do: ['List the core use cases (park, unpark, pay…)', 'Ask about limits: how many floors, vehicle types, payment', 'Say what is out of scope'], avoid: 'Coding before you know what the system must do.' },
+		{ name: '2. Entities', minutes: 6, goal: 'Find the main classes and what each one is responsible for.', do: ['Nouns in the requirements → candidate classes', 'Verbs → candidate methods', 'One clear responsibility per class'] },
+		{ name: '3. Class diagram', minutes: 10, goal: 'Show how classes relate.', do: ['Inheritance (is-a) vs composition (has-a)', 'Interfaces where behaviour varies', 'Enums for fixed sets (VehicleType, SpotSize)'] },
+		{ name: '4. Core code', minutes: 22, goal: 'Write working code for the main flows.', do: ['Models first, then services', 'Implement the 2–3 most important flows end to end', 'Keep a small driver/demo'], avoid: 'Writing every getter, setter and edge case before the main flow works.' },
+		{ name: '5. Edge cases & concurrency', minutes: 8, goal: 'Make it correct under real conditions.', do: ['Lot full, invalid ticket, double unpark', 'Two cars grabbing the same spot at once', 'Validate inputs'] },
+		{ name: '6. Extensions', minutes: 8, goal: 'Show the design can grow.', do: ['“Add EV charging spots”', '“Change the pricing rules”', 'Point to where the change goes, ideally a new class, not edits everywhere'] },
+	]}
+/>
+
+## Step 1: Requirements
+
+Ask questions until you could write the use cases on a sticky note. For a parking lot:
+
+- **Vehicle types?** Bike, car, truck.
+- **Spot types?** Small, medium, large. Can a bike use a car spot? (Usually: a vehicle can use its size or bigger.)
+- **Multiple floors? Multiple entry and exit gates?**
+- **How is payment calculated?** Hourly? Different rates by vehicle type?
+- **Do we need a display showing free spots?**
+- **Out of scope:** reservations, monthly passes, real payment gateway.
+
+Then write the use cases:
+
+1. A vehicle **enters**: find a free spot that fits, assign it, issue a **ticket**.
+2. A vehicle **exits**: look up the ticket, compute the **fee**, take payment, free the spot.
+3. Show **free spot counts** per floor and type.
+
+<Soundbite>
+"Let me confirm scope. We have bikes, cars and trucks; spots are small, medium and large; a vehicle can park in a spot of its size or larger. Multiple floors and gates. On entry we assign the nearest fitting spot and issue a ticket; on exit we charge hourly based on vehicle type. I'll leave out reservations and real payment integration. Sound good?"
+</Soundbite>
+
+## Step 2: Find the entities
+
+A simple trick: **underline the nouns and verbs** in your requirements.
+
+> A **vehicle** *enters* through a **gate**. The system *finds* a free **spot** on a **floor** that fits the vehicle and *issues* a **ticket**. On exit, it *calculates* the **fee** and *takes* **payment**.
+
+- **Nouns → candidate classes:** Vehicle, Gate, Spot, Floor, Ticket, Payment, ParkingLot.
+- **Verbs → candidate methods:** `park()`, `findSpot()`, `issueTicket()`, `calculateFee()`, `unpark()`.
+
+Not every noun becomes a class. "Fee" is just a number returned by a pricing rule. Ask of each candidate: **does it have its own data and behaviour?** If yes, it's a class. If it's just a value, it's a field.
+
+Give each class **one job** (the Single Responsibility Principle):
+
+| Class | Its one job |
+|---|---|
+| `Vehicle` | Know its plate and type |
+| `ParkingSpot` | Know its size and whether it's free |
+| `ParkingFloor` | Hold spots; find a free one that fits |
+| `Ticket` | Record which vehicle is in which spot, since when |
+| `PricingStrategy` | Turn a ticket + exit time into a fee |
+| `ParkingLot` | Coordinate everything: entry and exit flows |
+
+## Step 3: Class diagram
+
+Now show how they connect. You don't need perfect UML. Clear boxes and arrows are enough. Here's the parking lot:
+
+<ClassDiagram
+	title="Parking lot: core classes"
+	width={720}
+	height={430}
+	classes={[
+		{ id: 'lot', name: 'ParkingLot', x: 360, y: 60, w: 230, fields: ['- floors: List<ParkingFloor>', '- pricing: PricingStrategy'], methods: ['+ park(v: Vehicle): Ticket', '+ unpark(t: Ticket): double'] },
+		{ id: 'floor', name: 'ParkingFloor', x: 130, y: 210, w: 210, fields: ['- spots: List<ParkingSpot>'], methods: ['+ findSpot(v): ParkingSpot'] },
+		{ id: 'spot', name: 'ParkingSpot', x: 130, y: 360, w: 200, fields: ['- id: String', '- size: SpotSize', '- vehicle: Vehicle'], methods: ['+ canFit(v): boolean'] },
+		{ id: 'pricing', name: 'PricingStrategy', kind: 'interface', x: 600, y: 210, w: 220, methods: ['+ fee(t: Ticket, exit): double'] },
+		{ id: 'hourly', name: 'HourlyPricing', x: 600, y: 360, w: 200, methods: ['+ fee(t, exit): double'] },
+		{ id: 'ticket', name: 'Ticket', x: 370, y: 230, w: 160, fields: ['- vehicle', '- spot', '- entryTime'] },
+		{ id: 'vehicle', name: 'Vehicle', x: 380, y: 375, w: 160, fields: ['- plate: String', '- type: VehicleType'] },
+	]}
+	relations={[
+		{ from: 'lot', to: 'floor', type: 'composes', label: '1..*' },
+		{ from: 'floor', to: 'spot', type: 'composes', label: '1..*' },
+		{ from: 'lot', to: 'pricing', type: 'associates' },
+		{ from: 'hourly', to: 'pricing', type: 'implements' },
+		{ from: 'lot', to: 'ticket', type: 'uses', label: 'creates' },
+		{ from: 'spot', to: 'vehicle', type: 'associates', label: '0..1' },
+	]}
+/>
+
+How to read it: the **filled diamond** means "owns / is made of" (composition: a floor doesn't exist without its lot). The **dashed line with a hollow triangle** means "implements this interface". A **plain arrow** means "knows about / uses". The full set of arrows is covered in [OOP for LLD](/lld/foundations/oop/#relationships-between-classes).
+
+Notice **`PricingStrategy` is an interface**. Pricing rules change all the time (weekend rates, EV discounts). By hiding pricing behind an interface, `ParkingLot` never changes when the rules do. You just add a new class. That's the **Strategy pattern**, and it's the single most useful pattern in LLD interviews.
+
+### Patterns: use them when they solve a problem
+
+Mention a pattern only when you can say **what problem it solves here**:
+
+| Pattern | Where it fits in the parking lot | Problem it solves |
+|---|---|---|
+| **Strategy** | `PricingStrategy`, spot-finding strategy (nearest, by floor) | Rules change without editing `ParkingLot` |
+| **Factory** | Creating the right `Vehicle` or `Spot` from a type | One place to construct objects |
+| **Singleton** | One `ParkingLot` instance | Shared coordinator (but makes testing harder; prefer passing it in) |
+| **Observer** | Display boards update when a spot changes | Spots don't need to know who's watching |
+
+## Step 4: Code the core flows
+
+Write the **models** first (plain classes and enums), then the **service** that runs the main flows. Get `park` and `unpark` working end to end before anything else.
+
+<Tabs syncKey="lang">
+<TabItem label="Java">
+```java
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+
+enum VehicleType { BIKE, CAR, TRUCK }
+enum SpotSize { SMALL, MEDIUM, LARGE }
+
+class Vehicle {
+    final String plate;
+    final VehicleType type;
+    Vehicle(String plate, VehicleType type) { this.plate = plate; this.type = type; }
+
+    SpotSize needs() {
+        return switch (type) {
+            case BIKE -> SpotSize.SMALL;
+            case CAR -> SpotSize.MEDIUM;
+            case TRUCK -> SpotSize.LARGE;
+        };
+    }
+}
+
+class ParkingSpot {
+    final String id;
+    final SpotSize size;
+    private Vehicle vehicle; // null when free
+
+    ParkingSpot(String id, SpotSize size) { this.id = id; this.size = size; }
+
+    boolean isFree() { return vehicle == null; }
+    boolean canFit(Vehicle v) { return isFree() && size.ordinal() >= v.needs().ordinal(); }
+    void assign(Vehicle v) { this.vehicle = v; }
+    void release() { this.vehicle = null; }
+}
+
+class ParkingFloor {
+    final List<ParkingSpot> spots;
+    ParkingFloor(List<ParkingSpot> spots) { this.spots = spots; }
+
+    Optional<ParkingSpot> findSpot(Vehicle v) {
+        return spots.stream().filter(s -> s.canFit(v)).findFirst();
+    }
+}
+
+record Ticket(String id, Vehicle vehicle, ParkingSpot spot, Instant entryTime) {}
+
+interface PricingStrategy {
+    double fee(Ticket t, Instant exit);
+}
+
+class HourlyPricing implements PricingStrategy {
+    private final Map<VehicleType, Double> ratePerHour =
+        Map.of(VehicleType.BIKE, 10.0, VehicleType.CAR, 30.0, VehicleType.TRUCK, 60.0);
+
+    public double fee(Ticket t, Instant exit) {
+        long minutes = Duration.between(t.entryTime(), exit).toMinutes();
+        long hours = Math.max(1, (minutes + 59) / 60); // round up, minimum 1 hour
+        return hours * ratePerHour.get(t.vehicle().type);
+    }
+}
+
+class ParkingLot {
+    private final List<ParkingFloor> floors;
+    private final PricingStrategy pricing;
+    private final Map<String, Ticket> active = new HashMap<>();
+
+    ParkingLot(List<ParkingFloor> floors, PricingStrategy pricing) {
+        this.floors = floors;
+        this.pricing = pricing; // injected: swap rules without touching this class
+    }
+
+    public synchronized Ticket park(Vehicle v) {
+        for (ParkingFloor f : floors) {
+            Optional<ParkingSpot> spot = f.findSpot(v);
+            if (spot.isPresent()) {
+                spot.get().assign(v);
+                Ticket t = new Ticket(UUID.randomUUID().toString(), v, spot.get(), Instant.now());
+                active.put(t.id(), t);
+                return t;
+            }
+        }
+        throw new IllegalStateException("Parking lot is full for " + v.type);
+    }
+
+    public synchronized double unpark(String ticketId) {
+        Ticket t = active.remove(ticketId);
+        if (t == null) throw new IllegalArgumentException("Unknown or already used ticket");
+        t.spot().release();
+        return pricing.fee(t, Instant.now());
+    }
+}
+```
+</TabItem>
+<TabItem label="Python">
+```python
+from __future__ import annotations
+import math
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from typing import Protocol
+
+
+class VehicleType(Enum):
+    BIKE = "bike"
+    CAR = "car"
+    TRUCK = "truck"
+
+
+class SpotSize(Enum):
+    SMALL = 1
+    MEDIUM = 2
+    LARGE = 3
+
+
+NEEDS = {VehicleType.BIKE: SpotSize.SMALL, VehicleType.CAR: SpotSize.MEDIUM, VehicleType.TRUCK: SpotSize.LARGE}
+
+
+@dataclass(frozen=True)
+class Vehicle:
+    plate: str
+    type: VehicleType
+
+
+@dataclass
+class ParkingSpot:
+    id: str
+    size: SpotSize
+    vehicle: Vehicle | None = None
+
+    def can_fit(self, v: Vehicle) -> bool:
+        return self.vehicle is None and self.size.value >= NEEDS[v.type].value
+
+
+@dataclass
+class ParkingFloor:
+    spots: list[ParkingSpot]
+
+    def find_spot(self, v: Vehicle) -> ParkingSpot | None:
+        return next((s for s in self.spots if s.can_fit(v)), None)
+
+
+@dataclass(frozen=True)
+class Ticket:
+    id: str
+    vehicle: Vehicle
+    spot: ParkingSpot
+    entry_time: datetime
+
+
+class PricingStrategy(Protocol):
+    def fee(self, ticket: Ticket, exit_time: datetime) -> float: ...
+
+
+class HourlyPricing:
+    RATE = {VehicleType.BIKE: 10, VehicleType.CAR: 30, VehicleType.TRUCK: 60}
+
+    def fee(self, ticket: Ticket, exit_time: datetime) -> float:
+        minutes = (exit_time - ticket.entry_time).total_seconds() / 60
+        hours = max(1, math.ceil(minutes / 60))  # round up, minimum 1 hour
+        return hours * self.RATE[ticket.vehicle.type]
+
+
+@dataclass
+class ParkingLot:
+    floors: list[ParkingFloor]
+    pricing: PricingStrategy  # injected: swap rules without touching this class
+    _active: dict[str, Ticket] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def park(self, v: Vehicle) -> Ticket:
+        with self._lock:
+            for floor in self.floors:
+                spot = floor.find_spot(v)
+                if spot:
+                    spot.vehicle = v
+                    t = Ticket(str(uuid.uuid4()), v, spot, datetime.now())
+                    self._active[t.id] = t
+                    return t
+            raise RuntimeError(f"Parking lot is full for {v.type.value}")
+
+    def unpark(self, ticket_id: str) -> float:
+        with self._lock:
+            t = self._active.pop(ticket_id, None)
+            if t is None:
+                raise ValueError("Unknown or already used ticket")
+            t.spot.vehicle = None
+            return self.pricing.fee(t, datetime.now())
+```
+</TabItem>
+</Tabs>
+
+Things the interviewer will notice (good ones):
+
+- **Enums** for fixed sets instead of strings, so `"cra"` typos can't happen.
+- **Pricing is injected** through the constructor. You can test `ParkingLot` with a fake pricing rule.
+- **`unpark` handles a bad or reused ticket** instead of crashing.
+- **Lock around park/unpark**, explained below.
+
+## Step 5: Edge cases and concurrency
+
+List edge cases out loud, then handle the important ones:
+
+- Lot is **full** for this vehicle type → clear error (or a waiting list, if asked).
+- **Invalid or reused ticket** → reject.
+- A **truck** must never get a small spot. `canFit` checks size.
+- **Two cars at two gates** both see spot `F1-07` as free at the same moment and both take it.
+
+That last one is the classic concurrency question. The simple fix is a **lock** around "find a spot + assign it", so the check and the assignment happen as one step (*atomically*). The code above locks the whole `park` method, which is correct and easy to explain.
+
+If the interviewer pushes on performance ("one lock for the whole lot is slow"), offer finer locks: **one lock per floor**, or a **compare-and-set** on each spot (`if spot is free, set to taken` as one atomic operation), or a **queue of free spots per size** where taking from the queue is thread-safe.
+
+## Step 6: Extensions
+
+Good design shows up when requirements change. The interviewer will add something. Show **where** the change goes:
+
+| "Now add…" | Where it goes | Why it's easy |
+|---|---|---|
+| Weekend pricing | New `WeekendPricing implements PricingStrategy` | Strategy: `ParkingLot` doesn't change |
+| EV charging spots | `SpotSize` stays; add `ElectricSpot extends ParkingSpot` with a charger, or a `features` set on the spot | Spot-finding already filters by `canFit` |
+| Display board per floor | `DisplayBoard` observes spot changes (Observer) | Spots don't know about displays |
+| "Nearest to the gate" | A `SpotFindingStrategy` interface | Same trick as pricing |
+
+The ideal answer is "**add a class**", not "edit five classes". That's the **Open/Closed Principle**: open for extension, closed for modification.
+
+## Tips for machine coding rounds
+
+- **Get it running early.** A working simple version beats a beautiful half-version.
+- **Use in-memory storage** (maps and lists) unless told otherwise. Hide it behind a repository class so it could be swapped.
+- **Layer the code:** `models/` (plain data), `services/` (logic), `repositories/` (storage), plus a `Main`/driver that demos the flows.
+- **Name things well.** `findSpot()` beats `process()`.
+- **Handle errors with clear exceptions**, not `null` returns or print statements.
+- **Leave 10 minutes** to run it, fix bugs, and walk the interviewer through it.
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Starting to code with no requirements or diagram.**
+- **God class:** one `ParkingLot` class doing everything (finding spots, pricing, payment, printing).
+- **Inheritance everywhere:** `Car extends Vehicle extends Thing extends…`. Prefer composition and interfaces.
+- **Forcing patterns** to show off. Every pattern needs a reason.
+- **Strings for fixed values** (`"CAR"`) instead of enums.
+- **Ignoring concurrency** when there are multiple gates/users.
+- **Never running the code** in a machine coding round.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Requirements say: “A user books a seat for a show in a theatre.” Which are the best candidate classes?', options: ['User, Seat, Show, Theatre, Booking', 'Book, Seat', 'BookingManagerHelperUtil', 'Only User'], answer: 0, explain: 'Nouns become candidate classes. “Booking” is the noun form of the verb “books” and usually deserves its own class because it holds data (user, seats, show, status).' },
+		{ q: 'Pricing rules will change often. Best design?', options: ['if/else on day of week inside ParkingLot', 'A PricingStrategy interface with one class per rule, injected into ParkingLot', 'A static global price variable', 'Subclass ParkingLot for each rule'], answer: 1, explain: 'Strategy pattern: new rules = new classes, and ParkingLot never changes (Open/Closed Principle).' },
+		{ q: 'Two gates assign the same free spot to two cars. Simplest correct fix?', options: ['Check twice', 'Make “find + assign” atomic with a lock', 'Use a bigger parking lot', 'Retry after a random delay'], answer: 1, explain: 'The bug is check-then-act across threads. A lock around find + assign (or an atomic compare-and-set) makes them one step.' },
+		{ q: 'Which is a sign of good LLD when a new feature is added?', options: ['Editing many existing classes', 'Adding a new class and wiring it in', 'Adding a new if/else branch everywhere', 'Rewriting the main class'], answer: 1, explain: 'If a change means adding a class instead of editing many, the design follows Open/Closed and is easy to extend.' },
+	]}
+/>
+
+<Takeaways>
+- Plan: **Requirements → Entities → Class diagram → Core code → Edge cases & concurrency → Extensions**.
+- **Nouns → classes, verbs → methods.** Each class gets **one job**.
+- Put **changing rules behind interfaces** (Strategy) and inject them.
+- Use **enums** for fixed sets, **composition** over deep inheritance.
+- Make **check-then-act** steps atomic when many users act at once.
+- A good design answers "add feature X" with "**add a class**".
+</Takeaways>

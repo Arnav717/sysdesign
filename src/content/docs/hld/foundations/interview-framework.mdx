@@ -1,0 +1,218 @@
+---
+title: The HLD interview framework
+description: A 7-step plan for any "Design X" question, with timings, example questions to ask, and a worked example.
+sidebar:
+  order: 1
+minutes: 20
+difficulty: beginner
+companies: [Google, Amazon, Meta, Microsoft, Uber, Flipkart]
+---
+
+import Timeline from '../../../../components/viz/Timeline.tsx';
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+When the interviewer says *"Design Twitter"*, the worst thing you can do is start drawing boxes. The best candidates follow the **same plan every time**. A plan stops you from forgetting important parts, keeps you on time, and shows the interviewer that you work in an organised way.
+
+This lesson gives you that plan. Every HLD problem in this course uses it.
+
+## The plan at a glance
+
+Seven steps, in order. Click each block to see what to do in it.
+
+<Timeline
+	client:visible
+	title="A 45-minute HLD interview"
+	phases={[
+		{ name: '1. Requirements', minutes: 5, goal: 'Find out exactly what to build, and what not to build.', do: ['List 3–5 core features (functional requirements)', 'Agree what is out of scope', 'Ask about scale, speed, and consistency (non-functional requirements)'], avoid: 'Starting the design before you know what the system must do.' },
+		{ name: '2. Estimates', minutes: 3, goal: 'Get rough numbers that will drive your choices.', do: ['Users per day → requests per second', 'Read vs write ratio', 'Storage over a few years'], avoid: 'Spending 10 minutes on exact math. Round everything.' },
+		{ name: '3. Entities', minutes: 2, goal: 'Name the main "things" the system stores.', do: ['User, Tweet, Follow… just names first', 'Add key fields later, when you need them'] },
+		{ name: '4. API', minutes: 5, goal: 'Define how clients talk to the system.', do: ['One endpoint per core feature', 'Show inputs and outputs', 'Mention auth and pagination'] },
+		{ name: '5. High-level design', minutes: 12, goal: 'Draw a simple design that satisfies every functional requirement.', do: ['Go feature by feature', 'Walk a real request through the boxes', 'Keep it simple first, no premature scaling'], avoid: 'Adding Kafka, sharding and caches before you have a working basic design.' },
+		{ name: '6. Deep dives', minutes: 15, goal: 'Make the design meet the non-functional requirements.', do: ['Find bottlenecks: hot spots, slow paths, single points of failure', 'Go deep on 2–3 topics', 'Always compare options and pick one with a reason'] },
+		{ name: '7. Wrap-up', minutes: 3, goal: 'Show you think like an owner.', do: ['Summarise the design in 3 sentences', 'Mention failure handling and monitoring', 'Say what you would do next with more time'] },
+	]}
+/>
+
+The minutes are a guide, not a rule. In a 60-minute round, give the extra time to **deep dives**: that is where senior candidates earn their rating.
+
+## Step 1: Requirements
+
+The question is vague on purpose. Your first job is to make it clear. Split requirements into two kinds.
+
+### Functional requirements: what the system *does*
+
+These are features, written from the user's view. Aim for **3 to 5 core features**, and say out loud what you are leaving out.
+
+For "Design Twitter":
+
+- Users can post a tweet (text, maybe images).
+- Users can follow other users.
+- Users can see a home timeline of tweets from people they follow.
+- *Out of scope:* ads, search, trending topics, DMs.
+
+Why cut so much? You have 45 minutes. A complete design of 3 features beats a half-design of 10. Interviewers *like* it when you scope, as long as you ask: "Is it OK if I focus on these three?"
+
+### Non-functional requirements: how *well* it does it
+
+These are qualities of the system. They are what make design interesting, because they force trade-offs.
+
+| Quality | Question to ask | Example answer |
+|---|---|---|
+| **Scale** | How many users? How many per day? | 500M users, 200M daily active |
+| **Latency** | How fast must it feel? | Timeline loads in under 200 ms |
+| **Availability** | Can it ever be down? | Must stay up; 99.99% |
+| **Consistency** | Must everyone see the latest data instantly? | A tweet can take a few seconds to show up for followers. That's fine. |
+| **Durability** | Can we ever lose data? | Never lose a posted tweet |
+| **Read vs write** | Is it read-heavy or write-heavy? | Very read-heavy: about 100 reads per write |
+
+The **consistency** question is the most important one. Many systems are fine with **eventual consistency** (data shows up a bit late), and that freedom lets you use caches and replicas everywhere. A bank balance or a seat booking is not fine with that. Knowing which one you're designing changes everything.
+
+<Soundbite>
+"Before I design anything, I'd like to agree on scope. I'll focus on posting, following, and the home timeline. For non-functional requirements, I'm assuming it's very read-heavy, latency should be low for the timeline, and it's OK if a new tweet takes a few seconds to appear, so we can favour availability over strict consistency. Does that sound right?"
+</Soundbite>
+
+## Step 2: Estimates
+
+Quick math turns "lots of users" into numbers that guide your choices. You want three numbers: **requests per second (QPS)**, **storage**, and sometimes **bandwidth**.
+
+> 200M daily users × 2 tweets each = 400M tweets/day. A day is about 100,000 seconds, so that's about **4,000 writes per second**. With 100 reads per write, that's **400,000 reads per second**. That much read traffic needs caching.
+
+The last sentence is the point. **An estimate is only useful if it leads to a decision.** If the numbers are small, say so and skip ahead: "This is about 50 requests per second, so one database is fine."
+
+The [estimation lesson](/hld/foundations/estimation/) teaches the shortcuts and has a calculator.
+
+## Step 3: Core entities
+
+List the main things your system stores. Names first, details later.
+
+For Twitter: **User**, **Tweet**, **Follow** (who follows whom).
+
+This takes one minute and gives you shared words with the interviewer for the rest of the session.
+
+## Step 4: API
+
+Define how clients talk to your system. One endpoint per core feature is enough. REST is the default choice unless there's a reason for something else.
+
+```http
+POST /v1/tweets                 body: { text, mediaIds[] }     → 201 { tweetId }
+POST /v1/users/{id}/follow                                     → 204
+GET  /v1/timeline?cursor=abc&limit=20                          → 200 { tweets[], nextCursor }
+```
+
+Small things that score points:
+
+- **The user comes from the auth token**, not the request body. Never trust `userId` in the body.
+- **Paginate lists with a cursor**, not page numbers. Page numbers break when new items arrive.
+- **Version your API** (`/v1/`) so you can change it later.
+
+## Step 5: High-level design
+
+Now draw. Go **one functional requirement at a time**, and make each one work before moving on. Start with the simplest design that works, even if it won't scale. You'll fix scale in step 6.
+
+The most powerful habit here is to **walk a real request through your diagram**. It proves the design works and makes gaps obvious. Watch one:
+
+<FlowAnimation
+	client:visible
+	title="Walking a request: load the home timeline"
+	width={720}
+	height={250}
+	nodes={[
+		{ id: 'client', label: 'Mobile app', x: 70, y: 125, kind: 'client' },
+		{ id: 'lb', label: 'Load balancer', x: 220, y: 125, kind: 'lb' },
+		{ id: 'api', label: 'Timeline service', x: 380, y: 125, kind: 'server' },
+		{ id: 'cache', label: 'Cache', sub: 'Redis', x: 560, y: 55, kind: 'cache' },
+		{ id: 'db', label: 'Tweets DB', x: 560, y: 195, kind: 'db' },
+	]}
+	edges={[['client', 'lb'], ['lb', 'api'], ['api', 'cache'], ['api', 'db']]}
+	steps={[
+		{ caption: 'The app calls GET /v1/timeline with the user’s auth token.', from: 'client', to: 'lb', label: 'GET /timeline' },
+		{ caption: 'The load balancer picks one of many identical timeline servers.', from: 'lb', to: 'api' },
+		{ caption: 'The service first asks the cache: “Do you have this user’s timeline?”', from: 'api', to: 'cache', label: 'get timeline:42' },
+		{ caption: 'Cache miss. Nothing stored yet.', from: 'cache', to: 'api', tone: 'red', label: 'miss', badges: { cache: { text: 'MISS', tone: 'red' } } },
+		{ caption: 'So the service reads recent tweets from people the user follows, from the database.', from: 'api', to: 'db', tone: 'amber', label: 'query' },
+		{ caption: 'The database returns the tweets. This is the slow step (milliseconds, not microseconds).', from: 'db', to: 'api', tone: 'amber', label: '20 tweets' },
+		{ caption: 'The service saves the result in the cache, so the next request is fast.', from: 'api', to: 'cache', tone: 'green', label: 'set' },
+		{ caption: 'The response goes back to the app. Next time, step 4 will be a cache HIT.', from: 'api', to: 'client', tone: 'green', label: '200 OK', active: ['lb'] },
+	]}
+/>
+
+While you walk the request, the interviewer is checking: does every arrow have a reason? Is anything missing? A design you can't walk through is a design that doesn't work.
+
+## Step 6: Deep dives
+
+Your simple design works but won't meet the non-functional requirements yet. Now you **find the weak points and fix them**. This is the most important part for mid and senior levels.
+
+How to find what to dive into:
+
+1. **Go back to your non-functional requirements.** "We said timeline in under 200 ms. Right now we query the database on every request. At 400K reads/sec, that won't work."
+2. **Look for single points of failure.** "If this one database dies, everything stops."
+3. **Look for hot spots.** "A celebrity with 100M followers posts a tweet. What happens?"
+4. **Ask the interviewer.** "I see three areas worth going deeper: timeline speed, celebrity posts, and storage growth. Which interests you most?"
+
+Typical deep-dive topics, which the building-block lessons cover one by one:
+
+| Problem you spot | Tools that usually fix it |
+|---|---|
+| Too many reads | [Caching](/hld/building-blocks/caching/), read replicas, CDN |
+| Too many writes / too much data | Sharding, [consistent hashing](/hld/building-blocks/consistent-hashing/) |
+| Slow work in the request path | Message queues, async workers |
+| One server fails, everything fails | Replication, load balancing, failover |
+| Traffic spikes / abuse | Rate limiting, queues as buffers |
+| Duplicate actions on retry | Idempotency keys |
+
+For each dive, **compare at least two options** and pick one with a reason tied to the requirements. That's what "discussing trade-offs" means.
+
+<Soundbite>
+"We have two options for building timelines. Fan-out on write pre-computes each follower's timeline when someone posts, so reads are instant but celebrity posts are expensive. Fan-out on read builds the timeline when you open the app, which is cheap for writes but slow for reads. Since we're 100× read-heavy, I'll fan-out on write for normal users, and handle celebrities with fan-out on read as a special case."
+</Soundbite>
+
+## Step 7: Wrap-up
+
+Use the last few minutes to show ownership:
+
+- **Summarise** in 2–3 sentences.
+- **Failures:** "If a cache node dies, requests fall through to the database. It'll be slower but still correct."
+- **Monitoring:** "I'd alert on p99 latency, error rate, and queue depth."
+- **Next steps:** "With more time, I'd look at multi-region and search."
+
+## How it changes by level
+
+| | Mid-level | Senior | Staff |
+|---|---|---|---|
+| Steps 1–5 | Interviewer may help | You drive, quickly | You drive, quickly, and question the requirements |
+| Deep dives | 1–2, interviewer may suggest them | 2–3, you find them | You pick the ones that matter most for the business |
+| Trade-offs | Knows the options | Picks with clear reasons | Also weighs cost, team effort, migration |
+
+## Common mistakes
+
+:::caution[Mistakes interviewers see all the time]
+- **Skipping requirements** and designing the wrong thing.
+- **Gold-plating early:** adding Kafka, microservices and sharding to the first diagram. Start simple, then scale.
+- **Buzzwords without reasons.** "I'll use Cassandra." *Why?* Always finish the sentence with "because…".
+- **Going silent while thinking.** Think out loud, even if it's messy.
+- **Never checking in.** Ask "Does this make sense so far?" every 5–10 minutes.
+- **Running out of time** before any deep dive. Keep steps 1–4 under 15 minutes.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'The interviewer says “Design Instagram.” What should you do first?', options: ['Draw the client, server and database', 'Ask which features to focus on and about scale', 'Estimate storage for photos', 'Pick a database'], answer: 1, explain: 'Requirements come first. You need to know what to build (features) and how well (scale, latency, consistency) before any design.' },
+		{ q: 'Which of these is a non-functional requirement?', options: ['Users can upload photos', 'Users can like a photo', 'The feed should load in under 300 ms', 'Users can follow each other'], answer: 2, explain: 'Speed is a quality of the system, not a feature. The other three are things users can do: functional requirements.' },
+		{ q: 'Your estimate shows 30 requests per second. What is the best next move?', options: ['Shard the database anyway, to be safe', 'Say one database server handles this easily, and move on', 'Add a cache cluster', 'Redo the estimate more precisely'], answer: 1, explain: 'An estimate should drive a decision. Small numbers mean you can keep the design simple. Over-engineering is a common mistake.' },
+		{ q: 'Why walk a request through your high-level diagram?', options: ['It fills time', 'It proves the design works and shows missing pieces', 'Interviewers require animations', 'It replaces deep dives'], answer: 1, explain: 'Tracing one real request end to end is the fastest way to show the design is correct and to find gaps.' },
+		{ q: 'How do you choose deep-dive topics?', options: ['Pick whatever you studied most', 'Go back to the non-functional requirements and find what the simple design fails', 'Always talk about Kafka', 'Let the interviewer pick everything'], answer: 1, explain: 'Deep dives exist to make the design meet the non-functional requirements: speed, scale, availability. You can also offer options and let the interviewer choose among them.' },
+	]}
+/>
+
+<Takeaways>
+- Same plan every time: **Requirements → Estimates → Entities → API → High-level design → Deep dives → Wrap-up**.
+- Split requirements into **functional** (features) and **non-functional** (scale, latency, availability, consistency).
+- Ask early whether **eventual consistency** is OK. It changes the whole design.
+- Start with the **simplest design that works**, and **walk a request** through it.
+- Deep dives fix the gaps between the simple design and the non-functional requirements. **Compare options, pick one, say why.**
+- Keep steps 1–4 under ~15 minutes so you have time to go deep.
+</Takeaways>

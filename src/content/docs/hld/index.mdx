@@ -1,0 +1,29 @@
+---
+title: High-Level Design
+description: Roadmap of the HLD track. Foundations, building blocks, then full interview problems.
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+High-Level Design is about **how a big system is split into parts** and how those parts talk to each other. You will learn the parts one at a time, then use them together to solve real interview questions.
+
+## Roadmap
+
+### 1. Foundations
+<CardGrid>
+	<LinkCard title="The HLD interview framework" href="/hld/foundations/interview-framework/" description="A 7-step plan that works for any 'Design X' question." />
+	<LinkCard title="Back-of-envelope estimation" href="/hld/foundations/estimation/" description="Turn 'millions of users' into QPS, storage and bandwidth." />
+</CardGrid>
+
+Coming next: networking basics (DNS, HTTP, TCP/UDP), APIs (REST, gRPC, GraphQL), real-time (WebSockets, SSE, long polling).
+
+### 2. Building blocks
+<CardGrid>
+	<LinkCard title="Caching" href="/hld/building-blocks/caching/" description="Hits, misses, eviction, invalidation. Live simulator + 3D latency tower." />
+	<LinkCard title="Consistent hashing" href="/hld/building-blocks/consistent-hashing/" description="The 3D hash ring: add and remove servers and watch keys move." />
+</CardGrid>
+
+Coming next: load balancing · CDN · SQL vs NoSQL · indexes · replication · sharding · CAP & consistency · message queues & Kafka · rate limiting · idempotency & retries · distributed transactions · consensus · unique IDs · Bloom filters · geospatial indexes · search · blob storage · observability · LLM serving.
+
+### 3. Interview problems
+Coming: URL shortener · rate limiter · key-value store · news feed · chat (WhatsApp) · notifications · YouTube · Dropbox · Uber · proximity search · Ticketmaster / BookMyShow · web crawler · autocomplete · leaderboard · ad click aggregator · payments · Google Docs · job scheduler · metrics system · LLM serving platform.

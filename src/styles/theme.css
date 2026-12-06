@@ -1,0 +1,193 @@
+/* Minimal dark theme. One accent, quiet grays, lots of space. */
+:root {
+	--sd-bg: #0b0c0e;
+	--sd-panel: #111317;
+	--sd-panel-2: #16191e;
+	--sd-line: #23272e;
+	--sd-text: #d7dae0;
+	--sd-dim: #8b919c;
+	--sd-accent: #8ab4ff;
+	--sd-green: #7ee2a8;
+	--sd-red: #ff8a8a;
+	--sd-amber: #f5c26b;
+	--sd-violet: #c4a7ff;
+
+	--sl-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--sl-font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+	--sl-color-accent-low: #15223a;
+	--sl-color-accent: #6f9dff;
+	--sl-color-accent-high: #c9dcff;
+	--sl-color-white: #f2f4f7;
+	--sl-color-gray-1: #d7dae0;
+	--sl-color-gray-2: #b4b9c2;
+	--sl-color-gray-3: #8b919c;
+	--sl-color-gray-4: #5a606b;
+	--sl-color-gray-5: #2a2e35;
+	--sl-color-gray-6: #16191e;
+	--sl-color-black: #0b0c0e;
+	--sl-color-bg-nav: #0b0c0e;
+	--sl-color-bg-sidebar: #0b0c0e;
+	--sl-color-hairline: #1d2026;
+	--sl-color-hairline-light: #23272e;
+
+	--sl-content-width: 46rem;
+	--sl-text-body: 1rem;
+	--sl-line-height: 1.75;
+	color-scheme: dark;
+}
+
+body {
+	background: var(--sd-bg);
+	-webkit-font-smoothing: antialiased;
+}
+
+.sl-markdown-content {
+	color: var(--sd-text);
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+	margin-top: 3rem;
+	padding-top: 1.5rem;
+	border-top: 1px solid var(--sd-line);
+}
+.sl-markdown-content h2 {
+	font-size: 1.6rem;
+	letter-spacing: -0.01em;
+}
+.sl-markdown-content h3 {
+	margin-top: 2rem;
+	font-size: 1.2rem;
+}
+.sl-markdown-content strong {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.sl-markdown-content :not(pre) > code {
+	background: var(--sd-panel-2);
+	border: 1px solid var(--sd-line);
+	border-radius: 4px;
+	padding: 0.1em 0.35em;
+	font-size: 0.87em;
+}
+.sl-markdown-content table {
+	display: table;
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.92rem;
+}
+.sl-markdown-content th {
+	background: var(--sd-panel);
+	color: var(--sl-color-white);
+	font-weight: 600;
+	text-align: left;
+}
+.sl-markdown-content th,
+.sl-markdown-content td {
+	border: 1px solid var(--sd-line);
+	padding: 0.55rem 0.75rem;
+	vertical-align: top;
+}
+.sl-markdown-content blockquote {
+	border-inline-start-color: var(--sd-accent);
+	color: var(--sd-dim);
+}
+
+/* Starlight asides: flatter */
+.starlight-aside {
+	border-radius: 8px;
+	border-inline-start-width: 3px;
+}
+
+/* Sidebar topic switcher + sidebar text */
+nav.sidebar .large {
+	font-weight: 600;
+}
+
+h1#_top {
+	letter-spacing: -0.02em;
+}
+
+/* Shared viz frame used by React islands */
+.viz {
+	margin: 2rem 0;
+	border: 1px solid var(--sd-line);
+	border-radius: 12px;
+	background: var(--sd-panel);
+	overflow: hidden;
+}
+.viz-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.7rem 1rem;
+	border-bottom: 1px solid var(--sd-line);
+	font-size: 0.8rem;
+	color: var(--sd-dim);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+.viz-body {
+	padding: 1rem;
+}
+.viz-foot {
+	padding: 0.75rem 1rem;
+	border-top: 1px solid var(--sd-line);
+	font-size: 0.92rem;
+	color: var(--sd-text);
+	min-height: 3.2rem;
+}
+.viz button,
+.viz select,
+.viz input[type='number'],
+.viz input[type='text'] {
+	font: inherit;
+	font-size: 0.85rem;
+	color: var(--sd-text);
+	background: var(--sd-panel-2);
+	border: 1px solid var(--sd-line);
+	border-radius: 6px;
+	padding: 0.35rem 0.7rem;
+}
+.viz button {
+	cursor: pointer;
+}
+.viz button:hover:not(:disabled) {
+	border-color: var(--sd-accent);
+	color: var(--sl-color-white);
+}
+.viz button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.viz button.primary {
+	background: var(--sl-color-accent-low);
+	border-color: #2b4677;
+	color: var(--sl-color-accent-high);
+}
+.viz .row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+.viz .hint {
+	font-size: 0.8rem;
+	color: var(--sd-dim);
+}
+.viz canvas {
+	display: block;
+}
+.viz-3d {
+	height: 380px;
+	background: radial-gradient(ellipse at center, #141820 0%, #0d0f12 70%);
+	cursor: grab;
+}
+.viz-3d:active {
+	cursor: grabbing;
+}
+@media (max-width: 50rem) {
+	.viz-3d {
+		height: 300px;
+	}
+}

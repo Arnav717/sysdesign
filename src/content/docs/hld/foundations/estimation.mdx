@@ -1,0 +1,168 @@
+---
+title: Back-of-envelope estimation
+description: Turn "millions of users" into requests per second, storage and bandwidth, fast, with shortcuts and a calculator.
+sidebar:
+  order: 2
+minutes: 20
+difficulty: beginner
+companies: [Google, Amazon, Meta, Microsoft]
+---
+
+import EstimationCalc from '../../../../components/viz/EstimationCalc.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+"Back-of-envelope" means **rough math you could do on the back of an envelope**. No calculator, no exact answers. The goal is to know whether you're dealing with **10 requests per second or 1 million**, because those two need completely different designs.
+
+## Why bother?
+
+Estimates answer questions like:
+
+- Does this fit on **one database**, or do we need to **split the data** across many?
+- Do we need a **cache**?
+- How many **servers** do we need?
+- Will storage cost **gigabytes or petabytes**?
+
+An estimate is only useful if it **leads to a decision**. Always end with "…so we need X" or "…so one server is enough."
+
+## The four numbers you'll calculate
+
+1. **QPS** (queries per second): how many requests hit the system each second.
+2. **Peak QPS**: traffic isn't flat. Evenings and events cause spikes.
+3. **Storage**: how much data piles up over the years.
+4. **Bandwidth**: how many bytes per second flow in and out.
+
+## Shortcut 1: a day is about 100,000 seconds
+
+A day has 86,400 seconds. **Round it to 100,000 (10⁵).** Dividing by 10⁵ is just moving the decimal point five places.
+
+| Per day | ≈ Per second |
+|---|---|
+| 1 million (10⁶) | ~10 |
+| 10 million | ~100 |
+| 100 million | ~1,000 |
+| 1 billion (10⁹) | ~10,000 |
+
+Memorise this table. **1M per day ≈ 10 per second.** Everything else scales from it.
+
+## Shortcut 2: powers of ten for data sizes
+
+| Unit | Bytes | Think of it as |
+|---|---|---|
+| KB | 10³ | A short text message or a JSON record |
+| MB | 10⁶ | A photo, a minute of MP3 audio |
+| GB | 10⁹ | A movie in low quality |
+| TB | 10¹² | A large single-server database |
+| PB | 10¹⁵ | Big company territory: many machines |
+
+Useful object sizes to assume:
+
+| Thing | Rough size |
+|---|---|
+| A user ID, timestamp, small number | 8 bytes |
+| A tweet / short post with metadata | ~1 KB |
+| A row in a typical SQL table | 100 bytes – 1 KB |
+| A compressed photo | 200 KB – 2 MB |
+| One minute of HD video | ~50–100 MB |
+
+## Shortcut 3: what one machine can do
+
+These are **rough** numbers for a normal modern server. They tell you when you need more than one.
+
+| Component | Handles about |
+|---|---|
+| Web/app server (simple API) | 1,000 – 10,000 requests/sec |
+| SQL database (simple indexed reads) | 10,000 – 50,000 reads/sec; fewer writes |
+| Redis / Memcached | 100,000+ operations/sec |
+| A single server's disk | Several TB comfortably |
+| A single server's RAM | 64 GB – 1 TB |
+
+So if your estimate says 400,000 reads/sec, you know right away: **one database can't do it; you need caching and/or replicas.** That's the decision the estimate drives.
+
+For how *fast* each of these is (RAM vs disk vs network), see the 3D latency tower in the [caching lesson](/hld/building-blocks/caching/#why-caching-works-the-speed-gap).
+
+## The formulas
+
+```text
+Daily requests       = Daily active users (DAU) × actions per user per day
+Average QPS          = Daily requests ÷ 100,000
+Peak QPS             = Average QPS × 2 to 5   (pick 3 if unsure)
+Storage per day      = Writes per day × size of one item
+Total storage        = Storage per day × 365 × years × copies (usually 3)
+Bandwidth            = QPS × size of one response
+```
+
+## Worked example: a Twitter-like app
+
+Assume: **200M daily active users**, each posts **2 tweets** a day and reads their timeline enough to view **200 tweets** a day (100 reads per write). A tweet is **~1 KB** with metadata. Keep data **5 years**, with **3 copies**.
+
+**Writes:**
+200M × 2 = 400M tweets/day → 400M ÷ 10⁵ = **4,000 writes/sec**. Peak (×3) ≈ **12,000/sec**.
+
+**Reads:**
+4,000 × 100 = **400,000 reads/sec**. Peak ≈ **1.2M/sec**.
+→ *Decision:* no single database can serve that. **Heavy caching is a must**, and timelines should be pre-computed.
+
+**Storage:**
+400M × 1 KB = 400 GB/day. × 365 ≈ 146 TB/year. × 5 years ≈ 730 TB. × 3 copies ≈ **~2 PB**.
+→ *Decision:* data must be **split (sharded)** across many machines. Media (images/video) goes in object storage like S3, not the database.
+
+**Bandwidth (reads):**
+400,000 × 1 KB = **400 MB/s** of tweet text going out, before images.
+→ *Decision:* images and video must go through a **CDN**.
+
+Notice how every number ended with a decision. That's what interviewers want to see.
+
+## Try it
+
+Change the inputs and watch the outputs. Try the presets, then make up your own system.
+
+<EstimationCalc client:visible />
+
+Things to notice while you play:
+
+- **Reads per write** changes read QPS hugely, but barely changes storage. Read-heavy systems are a caching problem, not a storage problem.
+- **Photo sharing** has fewer requests than chat but needs **far more storage**, because each item is ~2 MB instead of ~200 bytes.
+- **Chat** has a 1:1 read/write ratio and lots of writes. It's a write-heavy system, which pushes you toward databases built for writes (more on this in later lessons).
+
+## How to present estimates in the interview
+
+1. **State assumptions out loud** and write them down: "I'll assume 200M daily users and 2 posts each."
+2. **Round aggressively.** 86,400 → 100,000. 365 → 400 if it makes the math easier. Nobody cares about 10%.
+3. **Show your steps** so the interviewer can follow and correct an assumption.
+4. **End with a decision.**
+5. **Keep it to 2–3 minutes.** Some interviewers say "skip it." That's fine, move on.
+
+<Soundbite>
+"Let me do some quick math. 200 million daily users posting twice a day is 400 million writes, divided by about 100,000 seconds is 4,000 writes per second. At 100 reads per write, that's 400,000 reads per second, so we definitely need a caching layer in front of the database. Storage is about 400 GB a day, roughly 2 petabytes over 5 years with replication, so we'll need to shard."
+</Soundbite>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Doing exact arithmetic.** It wastes time and looks like you don't know what matters.
+- **Numbers with no decision.** "So that's 4,000 QPS." *…and?*
+- **Forgetting peak traffic.** Systems must survive the peak, not the average.
+- **Forgetting replication** in storage. Data is usually stored 3 times.
+- **Mixing bits and bytes.** Network speeds are often in bits (Gbps); storage in bytes. 1 byte = 8 bits.
+- **Spending 10 minutes here.** It's a 2–3 minute step.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'About how many requests per second is 50 million requests per day?', options: ['~5', '~50', '~500', '~5,000'], answer: 2, explain: '50M ÷ 100,000 (≈ seconds in a day) = 500 per second.' },
+		{ q: 'An app has 10M daily users who each upload one 1 MB photo per day. Roughly how much new storage per day (one copy)?', options: ['10 GB', '100 GB', '10 TB', '1 PB'], answer: 2, explain: '10M × 1 MB = 10 million MB = 10 TB per day. Photos add up fast, which is why they go in object storage.' },
+		{ q: 'Your estimate shows 300,000 reads/sec and 3,000 writes/sec. What does that most strongly suggest?', options: ['A write-optimised database', 'Caching and read replicas', 'More app servers only', 'Nothing, it fits one machine'], answer: 1, explain: 'It is a 100:1 read-heavy workload with very high read QPS. That screams caching (and replicas) to protect the database.' },
+		{ q: 'Why multiply average QPS by 2–5?', options: ['To account for replication', 'To get peak traffic, which the system must survive', 'To convert bits to bytes', 'To be safe with rounding'], answer: 1, explain: 'Traffic is uneven: evenings, sales, live events. You size the system for the peak, not the average.' },
+	]}
+/>
+
+<Takeaways>
+- **1M per day ≈ 10 per second.** Divide daily counts by 100,000.
+- Calculate **QPS, peak QPS, storage, bandwidth**, and stop there.
+- Storage = writes/day × item size × 365 × years × **3 copies**.
+- Know what **one machine** can handle, so you know when you need more.
+- **Round hard, say assumptions out loud, and always end with a decision.**
+</Takeaways>

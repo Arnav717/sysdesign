@@ -1,0 +1,69 @@
+---
+title: How design interviews work
+description: The format of HLD and LLD rounds, what interviewers score, and how expectations change with level.
+sidebar:
+  order: 2
+minutes: 8
+---
+
+import Takeaways from '../../../components/lesson/Takeaways.astro';
+
+A design interview is **not a test with one right answer**. It is a conversation where the interviewer watches how you think. Two candidates can draw very different designs and both pass.
+
+## The format
+
+Most design rounds are **45 to 60 minutes**:
+
+- **~5 min**: introductions.
+- **~35–45 min**: the design problem.
+- **~5 min**: your questions for them.
+
+The question is short and vague on purpose, like "Design Instagram." Part of the test is whether you **ask questions to make it clear** before you start drawing.
+
+Tools vary: a shared whiteboard (Excalidraw, Miro), a shared doc, or a code editor for LLD rounds.
+
+## What interviewers score
+
+Companies use slightly different words, but the scorecard almost always covers these:
+
+| Signal | What it means | How you show it |
+|---|---|---|
+| **Problem exploration** | You find out what to build before building it | Ask about users, features, scale. Write the requirements down. |
+| **Design** | Your design actually works and fits the requirements | Clear diagram. Walk through a real request end to end. |
+| **Trade-offs** | You know there is no perfect choice | "We could use X or Y. X is faster but costs more memory. I'll pick X because…" |
+| **Depth** | You can go deep where it matters | Pick the hardest part and explain it well (hot keys, consistency, failures). |
+| **Communication** | The interviewer can follow you | Think out loud. Check in: "Does this direction make sense?" |
+
+For **LLD**, add:
+
+| Signal | How you show it |
+|---|---|
+| **Object modelling** | Good class names, clear responsibilities, sensible relationships |
+| **Design principles** | SOLID, composition over inheritance, small interfaces |
+| **Patterns** | Use a pattern when it solves a real problem, and say why |
+| **Working code** | Core flows compile and run, edge cases handled |
+| **Extensibility** | "How would you add X?" doesn't require rewriting everything |
+
+## How the bar changes with level
+
+| Level | What they expect |
+|---|---|
+| **Junior / new grad** | Mostly LLD. A clean, working design for a small system. Some HLD basics. |
+| **Mid-level (SDE-2)** | A complete HLD that works. Knows common building blocks and their trade-offs. Interviewer may guide you. |
+| **Senior (SDE-3)** | Drives the whole interview. Spots the hard parts without hints. Deep dives into 2–3 areas. Talks about failures and operations. |
+| **Staff+** | Same as senior, plus: challenges requirements, thinks about cost, teams, migration, and long-term evolution. |
+
+## The biggest mistakes
+
+1. **Jumping into drawing** without asking what to build.
+2. **Going silent.** The interviewer can't score what they can't hear.
+3. **Naming tools instead of reasons.** "Use Kafka" means nothing. "Use a queue so a spike in uploads doesn't overload the encoders" shows understanding.
+4. **Designing for Google scale when it's not needed**, or ignoring scale when it is.
+5. **Never going deep.** A wide but shallow design looks like memorised boxes.
+
+<Takeaways>
+- It is a **conversation**, not an exam. Many designs can pass.
+- Interviewers score: **exploring the problem, a working design, trade-offs, depth, communication**.
+- Seniors are expected to **lead** and find the hard parts themselves.
+- Always give a **reason** for every choice.
+</Takeaways>
