@@ -504,9 +504,10 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 }
 .viz-head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 1rem;
+	gap: 0.25rem 1rem;
 	padding: 0.625rem 1rem;
 	border-bottom: 1px solid var(--sd-line);
 	background: var(--sd-bg);
@@ -654,6 +655,136 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	}
 }
 
+/* Flow player footer: caption beside the controls, stacked on phones. */
+.flow-main {
+	display: flex;
+	gap: 1rem;
+	align-items: flex-start;
+	justify-content: space-between;
+}
+.flow-caption {
+	flex: 1;
+	min-width: 0;
+}
+.flow-controls {
+	flex-shrink: 0;
+}
+
+/* Load balancer rows */
+.lb-row {
+	display: grid;
+	grid-template-columns: 9.5rem 1fr 6.5rem;
+	gap: 0.75rem;
+	align-items: center;
+}
+.lb-name {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--sd-white);
+}
+.lb-bars {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	overflow: hidden;
+}
+.lb-stat {
+	text-align: right;
+}
+
+/* ───────── Phones ───────── */
+@media (max-width: 40rem) {
+	.viz {
+		margin: 1.5rem 0;
+	}
+	.viz-head {
+		padding: 0.625rem 0.875rem;
+	}
+	.viz-body {
+		padding: 0.875rem;
+	}
+	.viz-foot {
+		padding: 0.75rem 0.875rem;
+	}
+	.flow-main {
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+	.flow-caption {
+		min-height: 3em;
+	}
+	.flow-controls {
+		width: 100%;
+	}
+	.flow-controls button.primary {
+		flex: 1;
+	}
+	.lb-row {
+		grid-template-columns: 1fr auto;
+		gap: 0.375rem 0.75rem;
+	}
+	.lb-bars {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+	.lb-stat {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	/* Tables scroll sideways: keep them compact. */
+	.sl-markdown-content table {
+		font-size: 0.8125rem;
+	}
+	.sl-markdown-content th,
+	.sl-markdown-content td {
+		padding: 0.5rem 0.625rem;
+	}
+	.sl-markdown-content td:first-child,
+	.sl-markdown-content th:first-child {
+		min-width: 6.5rem;
+	}
+	.sl-markdown-content .sl-heading-wrapper.level-h2 {
+		margin-top: 2.5rem;
+	}
+	.sl-markdown-content h2 {
+		font-size: 1.375rem;
+	}
+}
+
+/* Touch screens: no keyboard hints, bigger tap targets, no zoom-on-focus. */
+@media (hover: none) and (pointer: coarse) {
+	.kbd-hint {
+		display: none;
+	}
+	.viz button,
+	.viz select {
+		min-height: 2.25rem;
+	}
+	.viz button.flow-ghost {
+		min-height: 2rem;
+		min-width: 2rem;
+	}
+	.viz .flow-steps button {
+		height: 8px;
+		min-height: 0;
+		position: relative;
+	}
+	/* Enlarge the hit area of the thin step bars without changing how they look. */
+	.viz .flow-steps button::after {
+		content: '';
+		position: absolute;
+		inset: -12px 0;
+	}
+	/* iOS zooms the page when a focused field is under 16px. */
+	.viz input[type='number'],
+	.viz input[type='text'],
+	.viz select,
+	.practice textarea {
+		font-size: 16px;
+	}
+}
+
 /* Range inputs inside widgets */
 .viz input[type='range'] {
 	accent-color: var(--sd-white);
@@ -674,6 +805,7 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 }
 .viz.flow:fullscreen .viz-body svg {
 	max-height: 70vh;
+	max-width: none !important;
 }
 .flow-bar {
 	display: flex;

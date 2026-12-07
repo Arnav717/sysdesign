@@ -132,6 +132,18 @@ export default function FlowAnimation({
 	const last = scenario.steps.length - 1;
 
 	const byId = useMemo(() => Object.fromEntries(nodes.map((n) => [n.id, n])), [nodes]);
+	// Crop the canvas to the nodes (plus room for badges and packet labels) so the
+	// diagram fills narrow screens instead of shrinking empty margins with it.
+	const box = useMemo(() => {
+		if (!nodes.length) return { x: 0, y: 0, w: width, h: height };
+		const xs = nodes.flatMap((n) => [n.x - (n.w ?? NODE_W) / 2, n.x + (n.w ?? NODE_W) / 2]);
+		const ys = nodes.flatMap((n) => [n.y - NODE_H / 2, n.y + NODE_H / 2]);
+		const x = Math.max(0, Math.min(...xs) - 16);
+		const y = Math.max(0, Math.min(...ys) - 44);
+		const x2 = Math.min(width, Math.max(...xs) + 16);
+		const y2 = Math.min(height, Math.max(...ys) + 20);
+		return { x, y, w: x2 - x, h: y2 - y };
+	}, [nodes, width, height]);
 
 	useEffect(() => {
 		if (!playing) return;
@@ -177,7 +189,7 @@ export default function FlowAnimation({
 		<div className="viz flow not-content" ref={frame} tabIndex={0} onKeyDown={onKey} aria-label={`${title}. Use left and right arrow keys to step.`}>
 			<div className="viz-head">
 				<span>{title}</span>
-				<span>← → to step · space to play</span>
+				<span className="kbd-hint">← → to step · space to play</span>
 			</div>
 			{allScenarios.length > 1 && (
 				<div className="row" style={{ padding: '0.75rem 1rem 0', gap: '0.4rem' }}>
@@ -189,7 +201,13 @@ export default function FlowAnimation({
 				</div>
 			)}
 			<div className="viz-body">
-				<svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label={title}>
+				<svg
+					viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+					width="100%"
+					style={{ display: 'block', maxWidth: box.w, margin: '0 auto', overflow: 'visible' }}
+					role="img"
+					aria-label={title}
+				>
 					<defs>
 						<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
 							<path d="M0,0 L10,5 L0,10 z" fill="#3d3d3d" />
@@ -286,7 +304,7 @@ export default function FlowAnimation({
 				</svg>
 			</div>
 			<div className="viz-foot">
-				<div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+				<div className="flow-main">
 					<AnimatePresence mode="wait">
 						<motion.div
 							key={`${sIdx}-${i}`}
@@ -294,7 +312,7 @@ export default function FlowAnimation({
 							animate={{ opacity: 1, y: 0 }}
 							exit={{ opacity: 0 }}
 							transition={{ duration: 0.2 }}
-							style={{ flex: 1 }}
+							className="flow-caption"
 						>
 							<span style={{ color: tone, fontWeight: 600, marginRight: 8 }}>
 								{i + 1}/{last + 1}
@@ -302,7 +320,7 @@ export default function FlowAnimation({
 							{step?.caption}
 						</motion.div>
 					</AnimatePresence>
-					<div className="row" style={{ flexShrink: 0 }}>
+					<div className="row flow-controls">
 						<button onClick={prev} disabled={i === 0} aria-label="Previous step">
 							←
 						</button>

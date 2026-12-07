@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { useEffect, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 
@@ -73,6 +73,19 @@ function Bar({ item, k, selected, onSelect }: { item: Item; k: number; selected:
 	);
 }
 
+const CAM: [number, number, number] = [3.2, 4.2, 7.2];
+
+/** The row of bars is wide: on narrow (phone) canvases, step the camera back so every bar fits. */
+function FitCamera() {
+	const camera = useThree((s) => s.camera);
+	const { width, height } = useThree((s) => s.size);
+	useEffect(() => {
+		const k = Math.min(1.9, Math.max(1, 1.45 / (width / height)));
+		camera.position.set(CAM[0] * k, CAM[1] * k, CAM[2] * k);
+	}, [camera, width, height]);
+	return null;
+}
+
 export default function LatencyTower3D() {
 	const [sel, setSel] = useState(4);
 	const it = ITEMS[sel];
@@ -83,7 +96,8 @@ export default function LatencyTower3D() {
 				<span>click a bar</span>
 			</div>
 			<div className="viz-3d">
-				<Canvas dpr={[1, 2]} camera={{ position: [3.2, 4.2, 7.2], fov: 42 }}>
+				<Canvas dpr={[1, 2]} camera={{ position: CAM, fov: 42 }}>
+					<FitCamera />
 					<ambientLight intensity={0.6} />
 					<directionalLight position={[4, 8, 5]} intensity={1.6} />
 					<group position={[0, -1.6, 0]}>

@@ -10,6 +10,8 @@ const links = [
 	{ label: 'Playground', href: '/playground/', match: '/playground/' },
 ];
 const path = Astro.url.pathname;
+// Pages without a sidebar (home, playground) get no Starlight menu button on phones, so add our own.
+const { hasSidebar } = Astro.locals.starlightRoute;
 ---
 
 <div class="sd-header">
@@ -24,6 +26,21 @@ const path = Astro.url.pathname;
 	<div class="right print:hidden">
 		<Search />
 		<div class="social"><SocialIcons /></div>
+		{!hasSidebar && (
+			<button class="sd-menu-btn" popovertarget="sd-nav" aria-label="Menu">
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+					<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+				</svg>
+			</button>
+		)}
+		{!hasSidebar && (
+			<nav id="sd-nav" class="sd-nav-pop" popover aria-label="Site">
+				{links.map((l) => (
+					<a href={l.href} aria-current={path.startsWith(l.match) ? 'page' : undefined}>{l.label}</a>
+				))}
+				<a href="https://github.com/Arnav717/sysdesign" class="gh">GitHub</a>
+			</nav>
+		)}
 	</div>
 </div>
 
@@ -112,10 +129,70 @@ const path = Astro.url.pathname;
 		color: var(--sd-white);
 		background: var(--sd-panel-2);
 	}
+	.sd-menu-btn {
+		display: grid;
+		place-items: center;
+		width: 2.125rem;
+		height: 2.125rem;
+		padding: 0;
+		border: 1px solid var(--sd-line);
+		border-radius: 6px;
+		background: var(--sd-bg);
+		color: var(--sd-dim);
+		cursor: pointer;
+	}
+	.right:has(.sd-nav-pop:popover-open) .sd-menu-btn {
+		background: var(--sd-panel-2);
+		color: var(--sd-white);
+	}
+	.sd-nav-pop {
+		position: fixed;
+		inset: var(--sl-nav-height) 0 auto 0;
+		width: auto;
+		margin: 0;
+		padding: 0.75rem;
+		border: 0;
+		border-bottom: 1px solid var(--sd-line);
+		background: var(--sd-bg);
+		color: var(--sd-text);
+		display: none;
+		flex-direction: column;
+		gap: 0.125rem;
+	}
+	.sd-nav-pop:popover-open {
+		display: flex;
+	}
+	.sd-nav-pop::backdrop {
+		background: rgb(0 0 0 / 0.5);
+	}
+	.sd-nav-pop a {
+		font-size: 0.9375rem;
+		font-weight: 500;
+		color: var(--sd-dim);
+		text-decoration: none;
+		padding: 0.625rem 0.75rem;
+		border-radius: 6px;
+	}
+	.sd-nav-pop a[aria-current='page'] {
+		color: var(--sd-white);
+		background: var(--sd-hover);
+	}
+	.sd-nav-pop a.gh {
+		margin-top: 0.375rem;
+		padding-top: 0.875rem;
+		border-top: 1px solid var(--sd-line);
+		border-radius: 0;
+		font-weight: 400;
+		font-size: 0.875rem;
+	}
 	@media (min-width: 50rem) {
 		.tracks,
 		.social {
 			display: flex;
+		}
+		.sd-menu-btn,
+		.sd-nav-pop {
+			display: none !important;
 		}
 	}
 </style>

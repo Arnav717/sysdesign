@@ -1,0 +1,50 @@
+---
+// Phone menu footer: the header's track links are hidden on small screens and the
+// sidebar topics only cover the three tracks, so the Playground link lives here.
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+---
+
+<div class="sd-mobile-footer">
+	<a href="/playground/" class="play">
+		<span>Playground</span>
+		<span class="sub">Every simulator on one page</span>
+	</a>
+	<div class="social"><SocialIcons /></div>
+</div>
+
+<style>
+	.sd-mobile-footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		border-top: 1px solid var(--sd-line);
+		padding: 0.75rem 0 0.5rem;
+	}
+	.play {
+		display: grid;
+		gap: 0.125rem;
+		padding: 0.375rem 0.625rem;
+		border-radius: 6px;
+		text-decoration: none;
+		font-size: 0.9375rem;
+		font-weight: 500;
+		color: var(--sd-white);
+	}
+	.play:hover {
+		background: var(--sd-panel-2);
+	}
+	.sub {
+		font-size: 0.8125rem;
+		font-weight: 400;
+		color: var(--sd-faint);
+	}
+	.social {
+		display: flex;
+		align-items: center;
+	}
+	.social :global(a) {
+		color: var(--sd-dim);
+		padding: 0.5rem;
+	}
+</style>

@@ -121,9 +121,9 @@ export default function LoadBalancerSim() {
 			</div>
 			<div className="viz-body" style={{ display: 'grid', gap: '1rem' }}>
 				{ALGOS.map((a) => (
-					<div key={a} style={{ display: 'grid', gridTemplateColumns: '9.5rem 1fr 6.5rem', gap: '0.75rem', alignItems: 'center' }}>
-						<div style={{ fontSize: 13, fontWeight: 500, color: 'var(--sd-white)' }}>{a}</div>
-						<div style={{ display: 'grid', gap: 4 }}>
+					<div key={a} className="lb-row">
+						<div className="lb-name">{a}</div>
+						<div className="lb-bars">
 							{runs[a].servers.map((jobs, s) => {
 								const isSlow = slow && s === 2;
 								return (
@@ -153,7 +153,7 @@ export default function LoadBalancerSim() {
 								);
 							})}
 						</div>
-						<div style={{ textAlign: 'right' }}>
+						<div className="lb-stat">
 							<div
 								style={{
 									fontFamily: 'var(--sl-font-mono)',

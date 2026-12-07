@@ -59,12 +59,19 @@ export default function ClassDiagram({
 	height?: number;
 }) {
 	const byId = Object.fromEntries(classes.map((c) => [c.id, { ...c, ...size(c) }]));
+	// Crop to the boxes so small diagrams stay readable on phones.
+	const all = Object.values(byId);
+	const pad = 16;
+	const bx = Math.max(0, Math.min(...all.map((c) => c.x - c.w / 2)) - pad);
+	const by = Math.max(0, Math.min(...all.map((c) => c.y - c.h / 2)) - pad);
+	const bw = Math.min(width, Math.max(...all.map((c) => c.x + c.w / 2)) + pad) - bx;
+	const bh = Math.min(height, Math.max(...all.map((c) => c.y + c.h / 2)) + pad) - by;
 	return (
 		<div className="viz not-content">
 			{title && (
 				<div className="viz-head">
 					<span>{title}</span>
-					<span style={{ display: 'flex', gap: 12, textTransform: 'none', letterSpacing: 0 }}>
+					<span style={{ display: 'flex', gap: 12, flexWrap: 'wrap', textTransform: 'none', letterSpacing: 0 }}>
 						<span style={{ color: KIND_COLOR.class }}>■ class</span>
 						<span style={{ color: KIND_COLOR.abstract }}>■ abstract</span>
 						<span style={{ color: KIND_COLOR.interface }}>■ interface</span>
@@ -72,7 +79,13 @@ export default function ClassDiagram({
 				</div>
 			)}
 			<div className="viz-body">
-				<svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label={title ?? 'Class diagram'}>
+				<svg
+					viewBox={`${bx} ${by} ${bw} ${bh}`}
+					width="100%"
+					style={{ display: 'block', maxWidth: bw, margin: '0 auto', overflow: 'visible' }}
+					role="img"
+					aria-label={title ?? 'Class diagram'}
+				>
 					<defs>
 						<marker id="uml-tri" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto">
 							<path d="M1,1 L11,6 L1,11 z" fill="#111111" stroke="#a1a1a1" strokeWidth="1.2" />
