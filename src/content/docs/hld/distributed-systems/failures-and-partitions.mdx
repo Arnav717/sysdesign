@@ -1,0 +1,101 @@
+---
+title: Failures, partitions and split brain
+description: Why distributed systems fail in partial, confusing ways. Timeouts you cannot trust, heartbeats and failure detectors, network partitions, and split brain, with the fixes interviewers expect.
+sidebar:
+  order: 1
+minutes: 14
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, Google, Meta, Uber, Netflix, Stripe, Razorpay]
+---
+
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+On one machine, a function either returns or crashes. Across machines, you get a third state: **no answer at all**. The request might have failed, succeeded and lost its reply, or still be running. Almost every hard distributed systems question comes from that third state.
+
+## Timeouts tell you nothing for sure
+
+Service A calls service B and waits 2 seconds. No reply. Three possibilities:
+
+1. B never got the request (network dropped it).
+2. B got it, is still working on it, and is slow.
+3. B finished and the reply got lost.
+
+A timeout only tells A that **it stopped waiting**. It doesn't tell A what happened. So retries must be safe, which is why **idempotency keys** matter (see [idempotency and retries](/hld/building-blocks/idempotency-and-retries/)).
+
+## Detecting failures: heartbeats
+
+To find out if a node is alive, nodes (or a monitor) send **heartbeats** every fraction of a second. If none arrive for a set time, the node is **suspected** dead.
+
+- Short timeout: fast detection, but a GC pause or busy network marks healthy nodes dead (**false positives**).
+- Long timeout: safe from false alarms, but failover takes longer.
+
+The key word is *suspected*. A failure detector can be wrong. Systems like Cassandra use an adaptive detector (phi accrual) that learns the normal delay of each link instead of using one fixed number.
+
+## Partitions: the network splits
+
+A **network partition** cuts a cluster into groups that can't talk to each other. Both groups are still running, and both are sure the other side is dead.
+
+```text
+   Region A: nodes 1, 2          Region B: node 3
+   ┌──────────────┐   X X X    ┌──────────────┐
+   │ 1 (leader)   │────────────│ 3            │
+   │ 2            │   link down│              │
+   └──────────────┘            └──────────────┘
+```
+
+Partitions are rarer than crashes, but they happen: switch failures, cross-region links, cloud zone isolation. You must design for them, not hope they don't occur.
+
+## Split brain
+
+Split brain is when **two nodes both believe they are the leader** and both accept writes. Say node 1 is leader. The network splits, node 2 and node 3 can't reach node 1, so they elect node 3 as the new leader. Now clients on both sides write to different leaders. When the partition heals, the data has diverged and someone has to lose writes.
+
+Fixes:
+- **Majority quorums.** A leader needs votes from more than half the nodes. In a 3-node cluster, the side with 1 node can't elect a leader, so it stops accepting writes. Only one side can have a majority. This is how Raft, Zookeeper and etcd prevent split brain.
+- **Fencing tokens.** Each new leader gets a higher number (a term or epoch). Storage rejects writes carrying an old number, so a leader that doesn't know it was replaced can't do damage. We'll come back to this in the next lesson.
+- **Watchdogs and STONITH** ("shoot the other node in the head"): a node that loses its lease kills itself or cuts its own power, so it can't write.
+
+## Partial failure is the normal state
+
+Real clusters rarely fail all at once. One disk is slow, one link drops 5% of packets, one zone is overloaded. These are **gray failures**: the node looks alive to a heartbeat but serves requests badly. Good designs watch **latency and error rate per dependency**, not only "is it up", and use **circuit breakers** to stop sending work to a sick node.
+
+<Soundbite>
+"I assume any call can fail with no answer. So every write carries an idempotency key, retries use backoff with jitter, and failure detection uses heartbeats with a tolerance. For leadership I rely on a majority quorum, so a minority partition can't accept writes, and every leader carries a fencing token so a stale leader can't corrupt data after it's replaced."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: 'Why not set the heartbeat timeout very short, so failover is instant?', a: 'Because a **GC pause or a busy network** looks identical to a dead node. A short timeout causes false failovers, and two leaders can end up active at once. Trade detection speed for stability, and pick the number from measured latencies.' },
+		{ q: 'How does a client know which node is the leader after a failover?', a: 'Clients ask a **service-discovery store** (etcd, ZooKeeper, Consul), or talk to any node and get redirected to the leader. Either way, a stale client may still hit the old leader, so the fencing token is the real protection.' },
+		{ q: 'Can a system be both always available and never inconsistent during a partition?', a: 'No. This is the CAP trade-off: during a partition, the minority side must either refuse writes (consistent, less available) or accept them and reconcile later (available, possibly inconsistent). See [consistency, CAP and PACELC](/hld/building-blocks/consistency-and-cap/).' },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Treating a timeout as "the operation failed".** It may have succeeded.
+- **Non-idempotent retries**, so a retried payment charges twice.
+- **Two-node clusters for leader election.** Losing either node leaves no majority, so you need three or more.
+- **Ignoring gray failures.** A node that answers pings but returns errors keeps getting traffic.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'A service times out calling a payment API. What can you say for sure?', options: ['The payment failed', 'The payment succeeded', 'Only that the caller stopped waiting; the outcome is unknown', 'The network is down'], answer: 2, explain: 'A timeout is an unknown outcome. Query the status or retry with an idempotency key.' },
+		{ q: 'A 5-node cluster splits into groups of 2 and 3. Which group can keep accepting writes?', options: ['Both', 'Neither', 'The group of 3 (a majority)', 'The group of 2, since it is smaller'], answer: 2, explain: 'Only a majority can elect a leader, so only one side stays writable. That is what prevents split brain.' },
+		{ q: 'What is a fencing token for?', options: ['Encrypting messages', 'Rejecting writes from an old leader that does not know it was replaced', 'Speeding up heartbeats', 'Load balancing'], answer: 1, explain: 'Each new leader gets a higher token. Storage refuses anything with a lower one.' },
+	]}
+/>
+
+<Takeaways>
+- Distributed failures have a third outcome: **no answer**. Assume it can happen to any call.
+- **Heartbeats** detect suspected failures; the timeout trades detection speed against false alarms.
+- A **partition** can leave two sides both alive. Only the side with a **majority** may lead.
+- **Split brain** is prevented by majority quorums and **fencing tokens**, not by hope.
+- Retries need **idempotency**; watch **gray failures** through latency and error rates.
+</Takeaways>

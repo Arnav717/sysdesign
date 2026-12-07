@@ -1,0 +1,125 @@
+---
+title: Distributed transactions, sagas and the outbox
+description: How to keep several services or databases consistent when one business action touches all of them. Two-phase commit and its blocking flaw, sagas with compensation, and the transactional outbox, with an animated 2PC run.
+sidebar:
+  order: 4
+minutes: 16
+difficulty: advanced
+priority: must-know
+companies: [Amazon, Uber, Swiggy, Flipkart, Razorpay, Stripe, Airbnb]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Place an order on a food app. Four things must happen: reserve the restaurant's items, charge the card, create the delivery, and send the confirmation. Each lives in its own service with its own database. What if the charge succeeds and the delivery service is down?
+
+A **local transaction** (`BEGIN … COMMIT`) can't span databases. A **distributed transaction** tries to. Three tools, with very different trade-offs.
+
+## Two-phase commit (2PC)
+
+A **coordinator** asks every participant to prepare, then commits only if all said yes.
+
+1. **Prepare:** each participant does the work, locks what it needs, writes a "prepared" record, and votes yes or no.
+2. **Commit or abort:** if every vote is yes, the coordinator sends COMMIT; otherwise ABORT.
+
+<FlowAnimation
+	client:visible
+	title="Two-phase commit: order with three participants"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 'co', label: 'Coordinator', sub: 'order service', x: 340, y: 40, kind: 'server' },
+		{ id: 'inv', label: 'Inventory', x: 110, y: 175, kind: 'db' },
+		{ id: 'pay', label: 'Payments', x: 340, y: 215, kind: 'db' },
+		{ id: 'del', label: 'Delivery', x: 570, y: 175, kind: 'db' },
+	]}
+	edges={[['co', 'inv'], ['co', 'pay'], ['co', 'del']]}
+	scenarios={[
+		{ name: 'All vote yes', steps: [
+			{ caption: 'Phase 1: the coordinator asks each participant to prepare.', from: 'co', to: 'inv', label: 'prepare', tone: 'amber', active: ['co'] },
+			{ caption: 'Inventory locks the items and votes yes.', from: 'inv', to: 'co', label: 'yes', tone: 'green', active: ['inv'] },
+			{ caption: 'Payments reserves the amount and votes yes.', from: 'pay', to: 'co', label: 'yes', tone: 'green', active: ['pay'] },
+			{ caption: 'Delivery confirms a slot and votes yes. Every vote is yes.', from: 'del', to: 'co', label: 'yes', tone: 'green', active: ['del'] },
+			{ caption: 'Phase 2: the coordinator writes COMMIT to its own log, then tells everyone.', from: 'co', to: 'pay', label: 'COMMIT', tone: 'green', active: ['co'], badges: { co: { text: 'COMMIT', tone: 'green' } } },
+			{ caption: 'Everyone commits and releases their locks.', active: ['inv', 'pay', 'del'], badges: { inv: { text: 'done', tone: 'green' }, pay: { text: 'done', tone: 'green' }, del: { text: 'done', tone: 'green' } } },
+		] },
+		{ name: 'Coordinator dies', steps: [
+			{ caption: 'All participants have voted yes and are prepared, holding their locks.', active: ['inv', 'pay', 'del'] },
+			{ caption: 'The coordinator crashes before sending the decision.', active: ['co'], badges: { co: { text: 'DOWN', tone: 'red' } } },
+			{ caption: 'Participants cannot know the outcome. They must wait, holding locks, until the coordinator returns.', active: ['inv', 'pay', 'del'], badges: { inv: { text: 'blocked', tone: 'red' }, pay: { text: 'blocked', tone: 'red' }, del: { text: 'blocked', tone: 'red' } } },
+		] },
+	]}
+/>
+
+Run the second scenario: that wait is the flaw. Prepared participants **block**. Their locks stay until the coordinator recovers, so a stalled coordinator can freeze inventory and payments for everyone. 2PC is correct but slow and fragile, and it needs every participant to support it. Most cloud services and many NoSQL stores don't.
+
+Use 2PC inside one database cluster (Spanner, CockroachDB do this internally) or where you control all participants. Across independent services, prefer a saga.
+
+## Sagas
+
+A **saga** is a sequence of local transactions. Each step commits right away. If a later step fails, the saga runs **compensating actions** to undo the earlier steps.
+
+```text
+ReserveItems   → ok
+ChargeCard     → ok
+CreateDelivery → FAILS
+  compensate: RefundCard
+  compensate: ReleaseItems
+→ order marked CANCELLED
+```
+
+Two styles:
+- **Choreography:** each service listens for events and reacts. Simple for two or three steps; hard to follow for ten.
+- **Orchestration:** a saga coordinator (a state machine, such as Temporal or AWS Step Functions) tells each service what to do. Easier to see and debug.
+
+The trade-off: during a saga, the system is **visibly inconsistent**. The customer may see a charge before the order is confirmed. Design the UI for `PENDING` states and make every step and compensation **idempotent**, since messages get retried.
+
+Compensation is not a rollback. A refund is a new transaction; the card statement still shows the charge. Some actions can't be compensated at all (an email already sent), so put irreversible steps last.
+
+## The transactional outbox
+
+A common bug: save the order in the database, then publish `OrderPlaced` to Kafka. If the process crashes between the two, the order exists but nobody knows.
+
+The **outbox** fixes it. Write the event into an `outbox` table **in the same local transaction** as the business change. A relay (a poller, or CDC reading the database log) publishes the outbox rows and marks them sent. Delivery is at-least-once, so consumers must be idempotent (see [message queues](/hld/building-blocks/message-queues/)).
+
+<Soundbite>
+"For the order I use a saga orchestrated with a state machine: reserve items, charge, create delivery. If delivery fails, it refunds and releases stock as compensations. Each step is idempotent, and the order sits in PENDING until the saga finishes. Events go out through a transactional outbox, so the database write and the event can't disagree. I avoid 2PC across these services, because a crashed coordinator would lock inventory and payments."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: 'Why not just use 2PC? It guarantees atomicity.', a: 'It does, but participants **block** while waiting for the coordinator, so one crash locks resources across services. Many participants (payment gateways, third-party APIs) don\'t support it at all. Sagas accept temporary inconsistency in exchange for availability.' },
+		{ q: 'What if a compensation itself fails?', a: 'Retry it with backoff, since compensations must be idempotent. If it keeps failing, park the saga in a **stuck** state and alert a human or a reconciliation job. Don\'t silently give up.' },
+		{ q: 'How does the outbox relate to CDC?', a: 'The outbox table is the event source. A **CDC** connector (Debezium) reads the database log and streams new outbox rows to Kafka, so the app never has to publish directly. A simple poller also works at smaller scale.' },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Dual writes:** writing to the DB and then the queue as separate steps.
+- **2PC across independent services** with no timeout or recovery plan.
+- **Compensations that aren't idempotent,** so a retry refunds twice.
+- **Hiding the inconsistent window** from users, who then retry and double-order.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'What is the main weakness of two-phase commit?', options: ['It is slower to write a log', 'Prepared participants block and hold locks if the coordinator crashes', 'It cannot commit more than two databases', 'It needs a GPU'], answer: 1, explain: 'Participants that voted yes must wait for the decision, holding locks, so a coordinator failure can stall them.' },
+		{ q: 'In a saga, a step after payment fails. What happens?', options: ['The database rolls back everything automatically', 'Compensating actions undo the earlier completed steps', 'The saga retries forever', 'Nothing; the order stays confirmed'], answer: 1, explain: 'Each step committed on its own, so completed steps are undone by compensations such as refunds and stock release.' },
+		{ q: 'Why write the event to an outbox table in the same transaction as the business change?', options: ['It is faster', 'So the change and the event cannot disagree if the process crashes between them', 'To encrypt events', 'Kafka requires it'], answer: 1, explain: 'One local transaction commits both or neither; a relay then publishes the outbox rows.' },
+	]}
+/>
+
+<Takeaways>
+- **2PC** gives atomic commits across databases but **blocks** on coordinator failure. Use it only inside systems you control.
+- **Sagas** chain local transactions with **compensations**. They trade temporary inconsistency for availability.
+- Orchestration (a state machine) is easier to debug than choreography for long flows.
+- Every saga step and compensation must be **idempotent**; design UIs for PENDING states.
+- The **transactional outbox** removes dual writes: change and event commit together.
+</Takeaways>

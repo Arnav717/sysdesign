@@ -1,0 +1,25 @@
+---
+title: 'Practice: Distributed systems'
+description: Quorum maths, failover and lock scenarios, and transaction design questions, checked as you answer.
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Lessons: [failures and partitions](/hld/distributed-systems/failures-and-partitions/), [consensus and leaders](/hld/distributed-systems/consensus-and-leaders/), [clocks and ordering](/hld/distributed-systems/time-and-ordering/), [distributed transactions](/hld/distributed-systems/distributed-transactions/).
+
+<Practice
+	client:visible
+	title="Distributed systems · 8 questions"
+	items={[
+		{ type: 'number', q: 'A cluster must keep working through **2 node failures**. What is the smallest number of nodes for a majority-based consensus group?', unit: 'nodes', answer: 5, tolerance: 0, explain: 'You need a majority of the remaining nodes: 5 nodes leave 3 after 2 failures, which is a majority of 5.' },
+		{ type: 'number', q: 'A heartbeat is sent every **500 ms**. The failure detector suspects a node after **3 missed** heartbeats. Roughly how long until suspicion?', unit: 'ms', answer: 1500, tolerance: 0.1, explain: '3 × 500 ms = 1,500 ms, ignoring network delay. A GC pause of 2 s would trigger a false alarm.' },
+		{ type: 'number', q: 'Raft election timeouts are random between **150 ms and 300 ms**. What is the midpoint, the typical timeout?', unit: 'ms', answer: 225, tolerance: 0.05, explain: 'The midpoint is 225 ms. The spread is what keeps two candidates from splitting the vote every time.' },
+		{ type: 'number', q: 'A quorum store has **N = 5** replicas. Writes need **W = 3**. What is the smallest **R** that guarantees a read sees the latest write?', unit: 'R', answer: 3, tolerance: 0, explain: 'R + W must exceed N: 3 + 3 = 6 > 5. Reads and writes then overlap on at least one replica.' },
+		{ type: 'choice', q: 'Your nightly billing job runs on 4 servers. It must not run twice at once. Best mechanism?', options: ['A sleep before starting', 'A lease in etcd or ZooKeeper, with a fencing token on writes', 'Random start times', 'A cache key with a 1-day TTL'], answer: 1, explain: 'A lease gives one holder at a time and expires if it dies. The fencing token stops a paused holder from writing later.' },
+		{ type: 'choice', q: 'Two users edit the same profile from two regions at the same moment. Which approach keeps both edits instead of silently dropping one?', options: ['Last-write-wins by wall-clock time', 'Vector clocks, keeping concurrent versions as siblings to merge', 'Random choice', 'Always reject the second write'], answer: 1, explain: 'Vector clocks mark the writes as concurrent so neither is lost; a merge rule resolves them.' },
+		{ type: 'choice', q: 'A payment step in a saga times out. The charge may or may not have happened. What should happen next?', options: ['Assume it failed and cancel the order', 'Retry with the same idempotency key, or query the payment status', 'Assume it succeeded and ship', 'Start a second charge'], answer: 1, explain: 'The outcome is unknown. A same-key retry or a status query finds the truth without charging twice.' },
+		{ type: 'design', q: 'Design the checkout for a shopping cart across **inventory, payments and shipping** services, each with its own database. A customer must never be charged without an order, and never get an order without a charge.', points: ['Not a single 2PC transaction across the three services; use a saga', 'Orchestrated saga: reserve stock, charge, create shipment, with the order in a PENDING state', 'Compensations: release stock on failure, refund on failure after charge', 'Every step idempotent, keyed by the order ID', 'Changes published through a transactional outbox, not dual writes', 'A reconciliation job compares orders with payments and shipments to catch stuck sagas'] },
+	]}
+/>

@@ -1,0 +1,95 @@
+---
+title: Clocks and ordering
+description: Why wall-clock time cannot order events across machines. Clock skew, last-write-wins pitfalls, Lamport timestamps, and vector clocks for detecting concurrent writes.
+sidebar:
+  order: 3
+minutes: 12
+difficulty: advanced
+priority: good-to-know
+companies: [Amazon, Google, Netflix, Cassandra users, Riak users]
+---
+
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+
+"Which write happened last?" sounds simple. On one machine, it is. Across machines, the answer depends on clocks, and clocks lie.
+
+## Clocks disagree
+
+Every machine has a quartz oscillator that drifts. NTP keeps clocks within a few milliseconds of each other on a good network, but:
+
+- Two servers can differ by **tens of milliseconds**, or more during NTP trouble.
+- A clock can jump **backwards** when corrected.
+- A VM can pause, and its clock can resume far from the real time.
+
+So if node A writes `x = 1` at 10:00:00.005 and node B writes `x = 2` at 10:00:00.003, B's write happened **first** in real time, yet A's timestamp is later. If the database uses "latest timestamp wins", it keeps `x = 1` and silently drops a write that happened later.
+
+This is **last-write-wins (LWW)**. It is simple, cheap, and loses data when clocks skew. Cassandra and DynamoDB-style stores use it by default, so knowing its failure is a common interview point.
+
+## Lamport timestamps: order without clocks
+
+Leslie Lamport's idea: don't use wall time. Give each node a counter and follow two rules:
+
+1. Before each local event, increment your counter.
+2. When you send a message, attach your counter. When you receive one, set your counter to `max(yours, received) + 1`.
+
+Now if event **a** could have caused event **b** (a message chain links them), then `L(a) < L(b)`. The counters respect **causality**.
+
+The limit: the reverse is not true. `L(a) < L(b)` does not prove that **a** caused **b**. Two unrelated events can have any order. Lamport timestamps give a consistent total order, but they can't tell you whether two writes were concurrent.
+
+## Vector clocks: detecting concurrency
+
+A **vector clock** keeps one counter per node. Example with nodes A, B and C:
+
+```text
+A writes x          → A:[1,0,0]
+A sends x to B and C
+B updates x         → B:[1,1,0]
+C updates x (in parallel, never saw B's change) → C:[1,0,1]
+```
+
+Compare the vectors:
+- `[1,1,0]` ≥ `[1,0,0]` in every position → B's version **descends** from A's. Keep B's.
+- `[1,1,0]` and `[1,0,1]` are each higher in some position → **concurrent**. Neither wins. Keep both as **siblings** and let the application or a merge rule resolve them (Dynamo and Riak do this; the shopping cart merge is the classic example).
+
+Vector clocks grow with the number of nodes that write, so systems prune old entries. The benefit is that conflicts are **detected**, not silently lost.
+
+## Which to use?
+
+| Need | Use |
+|---|---|
+| Simple "latest value" data where some loss is acceptable | Last-write-wins with a timestamp |
+| A total order of events for a log or queue | Sequence numbers from one leader, or Lamport timestamps |
+| Detect and merge conflicting writes | Vector clocks, or CRDTs that merge without conflicts |
+| Strictly ordered, globally consistent reads | Consensus, or hardware-backed clocks (Google Spanner TrueTime) |
+
+<Soundbite>
+"I won't use wall-clock time to order writes across regions, because clock skew would silently drop writes under last-write-wins. Each record carries a version, and where concurrent writes are possible I keep them as siblings with vector clocks, or merge them with a CRDT for counters and sets. Strict ordering comes from one leader's sequence numbers."
+</Soundbite>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Ordering events by `System.currentTimeMillis()` across servers.**
+- **Assuming LWW is "merge".** It throws away one of two concurrent writes.
+- **Believing Lamport timestamps detect concurrency.** They don't; use vector clocks.
+- **Forgetting clocks jump backwards** during NTP corrections, which breaks timeouts computed from wall time. Use monotonic clocks for durations.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Why can last-write-wins lose a later write?', options: ['It keeps the lowest timestamp', 'A server with a slow clock can stamp an earlier real-time write with a later timestamp', 'It never keeps duplicates', 'It deletes old records'], answer: 1, explain: 'Clock skew makes the timestamp order differ from the real order, so the "latest" stamp is not the latest write.' },
+		{ q: 'Vector clocks show two writes are [2,0] and [1,3]. What is the relationship?', options: ['The first descends from the second', 'They are concurrent', 'They are identical', 'The second is older'], answer: 1, explain: 'Each is higher than the other in some position, so neither saw the other. Keep both and resolve.' },
+		{ q: 'Lamport timestamps say L(a) < L(b). What can you conclude?', options: ['a caused b', 'a may have caused b, or they are unrelated', 'a happened in real time before b', 'b is a copy of a'], answer: 1, explain: 'Lamport order is consistent with causality but does not prove it.' },
+	]}
+/>
+
+<Takeaways>
+- Clocks drift and skew by milliseconds to seconds. **Wall-clock timestamps can't order writes** safely.
+- **Last-write-wins** is simple and can silently drop writes.
+- **Lamport timestamps** respect causality but can't detect concurrency.
+- **Vector clocks** detect concurrent writes so you can merge or keep siblings.
+- Use monotonic clocks for measuring durations, and a single leader's sequence numbers for strict order.
+</Takeaways>

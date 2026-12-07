@@ -131,7 +131,7 @@ Options:
 
 ### Joins and transactions across shards
 
-If a user and their orders live on different shards, a join becomes app code, and a transaction across shards needs 2PC or a saga (covered in the distributed transactions lesson, coming soon). The best fix is to **choose the partition key so related data lives together**: shard both `users` and `orders` by `user_id`.
+If a user and their orders live on different shards, a join becomes app code, and a transaction across shards needs 2PC or a saga (see [distributed transactions](/hld/distributed-systems/distributed-transactions/)). The best fix is to **choose the partition key so related data lives together**: shard both `users` and `orders` by `user_id`.
 
 ### Unique IDs
 

@@ -1,0 +1,134 @@
+---
+title: Consensus, leader election and locks
+description: How a group of machines agrees on one leader and one value. Majority voting, Raft's terms and elections, fencing tokens, and distributed locks with leases, with an animated election.
+sidebar:
+  order: 2
+minutes: 15
+difficulty: advanced
+priority: must-know
+companies: [Google, Amazon, Uber, Netflix, Stripe, Atlassian]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Many systems need the same thing: a group of machines has to agree on **one** answer. Who is the leader? Who owns this shard? Which write came first? **Consensus** is the problem of getting a majority to agree on a value, even when some nodes crash and messages are delayed.
+
+You rarely build consensus yourself. You use it through etcd, ZooKeeper, Consul, or a database that embeds it (Spanner, CockroachDB, Kafka's KRaft). Interviews expect you to know **what it guarantees and how it elects a leader**.
+
+## Why majorities
+
+Any two majorities of the same group overlap in at least one node. So if a value was agreed by a majority, every later majority contains someone who knows it. That overlap is the whole trick.
+
+| Cluster size | Majority needed | Failures tolerated |
+|---|---|---|
+| 1 | 1 | 0 |
+| 3 | 2 | 1 |
+| 5 | 3 | 2 |
+| 7 | 4 | 3 |
+
+Odd sizes are standard: 4 nodes tolerate the same single failure as 3, but cost more.
+
+## Raft in one picture
+
+Raft, used by etcd, Consul and CockroachDB, splits the problem into understandable parts:
+
+- Time is divided into numbered **terms**. Each term has at most one leader.
+- Nodes are **followers** by default. If a follower hears nothing from a leader for a random timeout, it becomes a **candidate**, increments the term, and asks for votes.
+- A candidate that gets votes from a **majority** becomes leader. Each node votes at most once per term, so there is only one winner.
+- The leader sends heartbeats to keep followers from starting elections, and replicates its log. A write counts as committed once a majority has stored it.
+
+The random timeouts matter. If every follower timed out at the same moment, they would split the votes and nobody would win. Randomness makes one candidate usually win quickly.
+
+Watch one election. The nodes are n1, n2 and n3. n1 has stopped hearing from the leader:
+
+<FlowAnimation
+	client:visible
+	title="Leader election (Raft-style)"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 'n1', label: 'Node 1', sub: 'candidate, term 4', x: 120, y: 130, kind: 'server' },
+		{ id: 'n2', label: 'Node 2', sub: 'follower', x: 340, y: 50, kind: 'server' },
+		{ id: 'n3', label: 'Node 3', sub: 'follower', x: 560, y: 130, kind: 'server' },
+		{ id: 'x', label: 'Old leader', sub: 'silent', x: 340, y: 215, kind: 'plain' },
+	]}
+	edges={[['n1', 'n2'], ['n1', 'n3'], ['n2', 'n3']]}
+	scenarios={[
+		{ name: 'Election', steps: [
+			{ caption: 'Node 1 hears nothing from the leader for its random timeout. It becomes a candidate and bumps the term to 4.', active: ['n1'], badges: { n1: { text: 'TERM 4', tone: 'amber' } } },
+			{ caption: 'It votes for itself, then asks node 2 for a vote.', from: 'n1', to: 'n2', label: 'RequestVote', tone: 'amber', active: ['n1'] },
+			{ caption: 'Node 2 has not voted in term 4 yet, so it grants the vote.', from: 'n2', to: 'n1', label: 'Vote', tone: 'green', active: ['n2'] },
+			{ caption: 'Node 1 now has 2 of 3 votes: a majority. It becomes leader.', active: ['n1'], badges: { n1: { text: 'LEADER', tone: 'green' } } },
+			{ caption: 'The leader sends heartbeats. Followers reset their timers and stay quiet.', from: 'n1', to: 'n3', label: 'heartbeat', tone: 'green', active: ['n1'] },
+			{ caption: 'Node 3 would have needed its own majority to win term 4, so it could not elect itself. One leader per term.', active: ['n1'], badges: { n3: { text: 'FOLLOWER', tone: 'accent' } } },
+		] },
+	]}
+/>
+
+Step through it with the arrows or the bar. Notice that node 3 could also have become a candidate, but two nodes can't both get a majority in the same term.
+
+## Fencing tokens
+
+A leader can pause (a long GC, a slow VM) while the cluster elects someone new. When the old leader wakes up it still believes it is leader. Without protection it may keep writing.
+
+The fix is the **fencing token**: every leadership grant carries a number that only goes up (the Raft term, or ZooKeeper's zxid). The protected resource, such as a storage system or database, remembers the highest token it has seen and **rejects anything lower**.
+
+```text
+Client A gets lock, token 33   → pauses (GC)
+Client B gets lock, token 34   → writes OK; storage remembers 34
+Client A wakes up, writes with token 33 → REJECTED (33 < 34)
+```
+
+Without this, a lock service alone cannot make a paused client safe. The lock only grants permission; the resource has to check it.
+
+## Distributed locks
+
+A **lock** gives one client exclusive access to a resource: "only one worker processes this invoice". Locks in systems you build are usually **leases** with an expiry, so a crashed holder doesn't block everyone forever.
+
+- Take the lock with a unique value and a TTL (`SET key value NX PX 30000` in Redis).
+- Release only if the value still matches, so you don't delete someone else's lock.
+- For correctness, add a **fencing token** as above. Redlock is popular, but it has known timing assumptions (see Martin Kleppmann's critique); for money-moving or inventory correctness, use a consensus store (etcd, ZooKeeper) or make the resource itself enforce the constraint, such as a conditional update.
+
+A cache lock to stop a stampede can accept a rare double rebuild. A lock protecting a payment cannot.
+
+<Soundbite>
+"Leader election uses Raft: a follower that stops hearing heartbeats starts a term, and whoever gets a majority leads, so there is at most one leader per term. Every leadership grant has a fencing token, and the storage layer rejects writes with an old token, so a leader that paused can't corrupt data. For locks I use a lease with a TTL, plus that same token, because a plain lock can't stop a paused client on its own."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: 'Why does Raft need an odd number of nodes?', a: 'With an even number, a clean split (2 and 2) leaves **no majority**, so neither side can lead. Odd sizes give the same fault tolerance with one fewer node, so 5 nodes tolerate 2 failures, like 4 would tolerate only 1.' },
+		{ q: 'Can an etcd cluster with 3 nodes lose two and keep working?', a: 'No. Two of three is a majority, so losing two nodes leaves one, which cannot elect a leader or commit writes. It stops, which is the safe choice. Reads may be served stale only if you explicitly allow it.' },
+		{ q: 'How do you implement "only one cron job runs at a time" across 10 servers?', a: 'Use a **lease** in etcd or ZooKeeper (or a conditional update on a row with an expiry). The holder renews it while working; if it dies, the lease expires and another server takes over. Add the fencing token to the job\'s writes.' },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Using a plain Redis lock for money or inventory** with no fencing token. A pause can cause two holders.
+- **Lease TTL shorter than the work.** The lock expires mid-job and a second worker starts.
+- **Two-node or even-sized clusters** for consensus.
+- **Saying "Raft guarantees exactly-once".** It guarantees one leader per term and committed log entries; clients still need idempotency.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Why do Raft election timeouts use randomness?', options: ['To save CPU', 'So candidates rarely split the vote and one usually wins quickly', 'To hide the leader from clients', 'To make the leader faster'], answer: 1, explain: 'If every follower timed out together, votes would split and no one would reach a majority.' },
+		{ q: 'A lock holder pauses for 40 seconds and its lease expires. What protects the resource?', options: ['Nothing; the lock is enough', 'A fencing token checked by the resource', 'A longer lease', 'Faster heartbeats'], answer: 1, explain: 'The lock alone cannot stop a paused client. The resource must reject writes with an old token.' },
+		{ q: 'How many node failures can a 5-node consensus cluster tolerate?', options: ['1', '2', '3', '4'], answer: 1, explain: 'A majority of 3 must remain, so 2 failures are survivable.' },
+	]}
+/>
+
+<Takeaways>
+- Consensus = a **majority** agrees. Any two majorities overlap, which is what makes agreement safe.
+- **Raft:** terms, random election timeouts, one vote per node per term, leader commits once a majority stores an entry.
+- Use **odd cluster sizes**: 3 tolerate 1 failure, 5 tolerate 2.
+- **Fencing tokens** stop paused or stale leaders from writing. Locks need them to be safe.
+- Locks are **leases** with TTLs. Use consensus-backed stores when correctness matters.
+</Takeaways>

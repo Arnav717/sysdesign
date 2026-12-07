@@ -56,6 +56,18 @@ export const HLD_MODULES = [
 		practice: 'hld/practice/async-and-reliability',
 	},
 	{
+		id: 'distributed-systems',
+		label: 'Distributed systems',
+		blurb: 'What changes when many machines must agree: failures, leaders, time and transactions.',
+		lessons: [
+			'hld/distributed-systems/failures-and-partitions',
+			'hld/distributed-systems/consensus-and-leaders',
+			'hld/distributed-systems/time-and-ordering',
+			'hld/distributed-systems/distributed-transactions',
+		],
+		practice: 'hld/practice/distributed-systems',
+	},
+	{
 		id: 'specialised-storage',
 		label: 'Specialised storage',
 		blurb: 'IDs, files, search, sketches and maps: the tools specific problems need.',
@@ -72,7 +84,7 @@ export const HLD_MODULES = [
 
 /** Modules not written yet, shown on the roadmap as "coming". */
 export const HLD_COMING = [
-	{ label: 'Distributed systems', items: 'Failures and partitions · clocks · Raft · leader election and locks · gossip and CRDTs · distributed transactions' },
+	{ label: 'Gossip and CRDTs', items: 'Gossip protocols · CRDTs for merge-without-conflict · where Cassandra and Riak use them' },
 	{ label: 'Architecture', items: 'Monolith vs microservices vs serverless · API gateway, discovery, service mesh · event-driven, CQRS, event sourcing' },
 	{ label: 'Data pipelines', items: 'Batch vs stream · CDC and ETL · lakes, warehouses, Lambda and Kappa' },
 	{ label: 'Operations', items: 'Deployments and feature flags · observability · security' },
