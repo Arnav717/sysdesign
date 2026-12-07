@@ -20,8 +20,11 @@ const trackable = Boolean(data.minutes) || /^\/(hld|lld)\/practice\//.test(Astro
 <script>
 	import { isDone, setDone } from '../../lib/progress';
 
-	const btn = document.querySelector<HTMLButtonElement>('[data-complete-btn]');
-	if (btn) {
+	let cleanup: (() => void) | undefined;
+	function bind() {
+		cleanup?.();
+		const btn = document.querySelector<HTMLButtonElement>('[data-complete-btn]');
+		if (!btn) return;
 		const path = location.pathname;
 		const paint = () => {
 			const done = isDone(path);
@@ -30,13 +33,19 @@ const trackable = Boolean(data.minutes) || /^\/(hld|lld)\/practice\//.test(Astro
 			const note = document.querySelector('[data-note]');
 			if (note) note.textContent = done ? 'Nice. Click again to undo.' : 'Progress is saved in this browser.';
 		};
-		paint();
-		btn.addEventListener('click', () => {
+		const onClick = () => {
 			setDone(path, !isDone(path));
 			paint();
-		});
+		};
+		btn.addEventListener('click', onClick);
 		window.addEventListener('sd-progress', paint);
+		paint();
+		cleanup = () => {
+			btn.removeEventListener('click', onClick);
+			window.removeEventListener('sd-progress', paint);
+		};
 	}
+	document.addEventListener('astro:page-load', bind);
 </script>
 
 <style>

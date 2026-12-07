@@ -123,21 +123,23 @@ const method = [
 <script>
 	import { load } from '../../lib/progress';
 
-	const { done, last } = load();
-	const resume = document.querySelector<HTMLAnchorElement>('[data-resume]');
-	if (resume && last && !done[last.path]) {
-		resume.href = last.path;
-		resume.querySelector('[data-resume-title]')!.textContent = last.title;
-		const n = Object.keys(done).length;
-		resume.querySelector('[data-resume-meta]')!.textContent = n ? `${n} lesson${n > 1 ? 's' : ''} completed` : 'Not finished yet';
-		resume.hidden = false;
-	}
-	document.querySelectorAll<HTMLElement>('[data-track-progress]').forEach((el) => {
-		const paths: string[] = JSON.parse(el.dataset.paths || '[]');
-		const k = paths.filter((p) => done[p]).length;
-		if (!k) return;
-		el.textContent = `${k} of ${paths.length} lessons completed`;
-		el.hidden = false;
+	document.addEventListener('astro:page-load', () => {
+		const { done, last } = load();
+		const resume = document.querySelector<HTMLAnchorElement>('[data-resume]');
+		if (resume && last && !done[last.path]) {
+			resume.href = last.path;
+			resume.querySelector('[data-resume-title]')!.textContent = last.title;
+			const n = Object.keys(done).length;
+			resume.querySelector('[data-resume-meta]')!.textContent = n ? `${n} lesson${n > 1 ? 's' : ''} completed` : 'Not finished yet';
+			resume.hidden = false;
+		}
+		document.querySelectorAll<HTMLElement>('[data-track-progress]').forEach((el) => {
+			const paths: string[] = JSON.parse(el.dataset.paths || '[]');
+			const k = paths.filter((p) => done[p]).length;
+			if (!k) return;
+			el.textContent = `${k} of ${paths.length} lessons completed`;
+			el.hidden = false;
+		});
 	});
 </script>
 

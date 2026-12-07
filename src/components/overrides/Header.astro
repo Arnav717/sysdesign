@@ -29,24 +29,28 @@ const path = Astro.url.pathname;
 
 <script>
 	import { paintSidebar } from '../../lib/progress';
-	paintSidebar();
-	window.addEventListener('sd-progress', () => paintSidebar());
-	// Another tab finished a lesson.
-	window.addEventListener('storage', (e) => e.key === 'sd-progress-v1' && paintSidebar());
 
-	// Scrollbars stay invisible until something scrolls, then fade after a pause.
-	const timers = new WeakMap<Element, number>();
-	addEventListener(
-		'scroll',
-		(e) => {
-			const el = e.target === document ? document.documentElement : (e.target as Element);
-			if (!(el instanceof Element)) return;
-			el.classList.add('sd-scrolling');
-			clearTimeout(timers.get(el));
-			timers.set(el, window.setTimeout(() => el.classList.remove('sd-scrolling'), 900));
-		},
-		{ capture: true, passive: true },
-	);
+	document.addEventListener('astro:page-load', () => paintSidebar());
+	// Set up once for the whole session: the router keeps the window and this script.
+	if (!(window as Window & { __sdHeader?: boolean }).__sdHeader) {
+		(window as Window & { __sdHeader?: boolean }).__sdHeader = true;
+		window.addEventListener('sd-progress', () => paintSidebar());
+		// Another tab finished a lesson.
+		window.addEventListener('storage', (e) => e.key === 'sd-progress-v1' && paintSidebar());
+		// Scrollbars stay invisible until something scrolls, then fade after a pause.
+		const timers = new WeakMap<Element, number>();
+		addEventListener(
+			'scroll',
+			(e) => {
+				const el = e.target === document ? document.documentElement : (e.target as Element);
+				if (!(el instanceof Element)) return;
+				el.classList.add('sd-scrolling');
+				clearTimeout(timers.get(el));
+				timers.set(el, window.setTimeout(() => el.classList.remove('sd-scrolling'), 900));
+			},
+			{ capture: true, passive: true },
+		);
+	}
 </script>
 
 <style>

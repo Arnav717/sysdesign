@@ -57,36 +57,6 @@ const level = difficulty ? difficulty.charAt(0).toUpperCase() + difficulty.slice
 <script>
 	import { isDone, visit } from '../../lib/progress';
 
-	const meta = document.querySelector<HTMLElement>('.meta[data-minutes]');
-	const minutes = Number(meta?.dataset.minutes || 0);
-
-	/** Lessons: remember the last one opened, show "Completed", and time left in the TOC. */
-	function lessonChrome() {
-		if (!minutes || !meta) return;
-		visit(location.pathname, meta.dataset.title || document.title);
-		const tag = document.querySelector<HTMLElement>('[data-done-tag]');
-		const paintDone = () => tag && (tag.hidden = !isDone(location.pathname));
-		paintDone();
-		window.addEventListener('sd-progress', paintDone);
-
-		const head = document.querySelector('starlight-toc h2');
-		const body = document.querySelector<HTMLElement>('.sl-markdown-content');
-		if (!head || !body) return;
-		const left = document.createElement('span');
-		left.className = 'sd-left';
-		head.append(left);
-		let raf = 0;
-		const update = () => {
-			raf = 0;
-			const r = body.getBoundingClientRect();
-			const read = Math.min(1, Math.max(0, (innerHeight - r.top) / r.height));
-			const m = Math.ceil(minutes * (1 - read));
-			left.textContent = read > 0.97 ? 'done' : `${m} min left`;
-		};
-		update();
-		addEventListener('scroll', () => (raf ||= requestAnimationFrame(update)), { passive: true });
-	}
-
 	const API = '/api/views';
 	const fmt = (n: number) =>
 		n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${n}`;
@@ -122,14 +92,56 @@ const level = difficulty ? difficulty.charAt(0).toUpperCase() + difficulty.slice
 			/* counter is optional: stay hidden if the API is unreachable */
 		}
 	}
-	// Pages prerendered on hover must not count as views until the user actually opens them.
-	const doc = document as Document & { prerendering?: boolean };
-	if (doc.prerendering) {
-		document.addEventListener('prerenderingchange', () => { run(); lessonChrome(); }, { once: true });
-	} else {
-		run();
-		lessonChrome();
+
+	/** Listeners added for the current page; removed when the router swaps to the next one. */
+	let undo: (() => void)[] = [];
+	const on = <K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
+		window.addEventListener(type, fn as EventListener, opts);
+		undo.push(() => window.removeEventListener(type, fn as EventListener, opts));
+	};
+
+	/** Lessons: remember the last one opened, show "Completed", and time left in the TOC. */
+	function lessonChrome() {
+		const meta = document.querySelector<HTMLElement>('.meta[data-minutes]');
+		const minutes = Number(meta?.dataset.minutes || 0);
+		if (!minutes || !meta) return;
+		visit(location.pathname, meta.dataset.title || document.title);
+		const tag = document.querySelector<HTMLElement>('[data-done-tag]');
+		const paintDone = () => tag && (tag.hidden = !isDone(location.pathname));
+		paintDone();
+		on('sd-progress', paintDone);
+
+		const head = document.querySelector('starlight-toc h2');
+		const body = document.querySelector<HTMLElement>('.sl-markdown-content');
+		if (!head || !body) return;
+		const left = document.createElement('span');
+		left.className = 'sd-left';
+		head.append(left);
+		let raf = 0;
+		const update = () => {
+			raf = 0;
+			const r = body.getBoundingClientRect();
+			const read = Math.min(1, Math.max(0, (innerHeight - r.top) / r.height));
+			const m = Math.ceil(minutes * (1 - read));
+			left.textContent = read > 0.97 ? 'done' : `${m} min left`;
+		};
+		update();
+		on('scroll', () => (raf ||= requestAnimationFrame(update)), { passive: true });
 	}
+
+	// Astro's router fires astro:page-load on the first visit and after every client-side navigation.
+	document.addEventListener('astro:page-load', () => {
+		undo.forEach((f) => f());
+		undo = [];
+		const doc = document as Document & { prerendering?: boolean };
+		const start = () => {
+			run();
+			lessonChrome();
+		};
+		// Pages prerendered on hover must not count as views until the user actually opens them.
+		if (doc.prerendering) document.addEventListener('prerenderingchange', start, { once: true });
+		else start();
+	});
 </script>
 <style>
 	.crumbs ol {

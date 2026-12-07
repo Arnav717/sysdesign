@@ -641,19 +641,10 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	}
 }
 
-/* Cross-document view transitions: header and sidebar stay put, content cross-fades. */
-@view-transition {
-	navigation: auto;
-}
-header.header {
-	view-transition-name: sd-header;
-}
-.sidebar-pane {
-	view-transition-name: sd-sidebar;
-}
+/* Client-side navigation (Astro ClientRouter): content fades, no page reload. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-	animation-duration: 120ms;
+	animation-duration: 160ms;
 }
 @media (prefers-reduced-motion: reduce) {
 	::view-transition-group(*),

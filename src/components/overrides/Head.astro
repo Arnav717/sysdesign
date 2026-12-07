@@ -1,0 +1,12 @@
+---
+import { ClientRouter } from 'astro:transitions';
+
+// Starlight's own head tags, plus Astro's client router: links swap the page in place,
+// with no full reload, and the header and sidebar stay mounted.
+const { head } = Astro.locals.starlightRoute;
+---
+
+{head.map(({ tag: Tag, attrs, content }) => (
+	<Tag {...attrs} set:html={content} />
+))}
+<ClientRouter fallback="animate" />

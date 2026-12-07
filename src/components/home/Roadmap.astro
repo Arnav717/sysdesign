@@ -97,8 +97,11 @@ const mustHours = Math.round(all.filter((l) => l.priority === 'must-know').reduc
 <script>
 	import { load } from '../../lib/progress';
 
-	const root = document.querySelector<HTMLElement>('[data-roadmap]');
-	if (root) {
+	let cleanup: (() => void) | undefined;
+	function bind() {
+		cleanup?.();
+		const root = document.querySelector<HTMLElement>('[data-roadmap]');
+		if (!root) return;
 		const paint = () => {
 			const { done } = load();
 			const links = [...root.querySelectorAll<HTMLAnchorElement>('a[data-lesson]')];
@@ -121,15 +124,21 @@ const mustHours = Math.round(all.filter((l) => l.priority === 'must-know').reduc
 				root.querySelector('[data-overall-text]')!.textContent = `${n} of ${links.length} done`;
 			}
 		};
+		const filters = [...root.querySelectorAll<HTMLButtonElement>('[data-f]')];
+		const onFilter = (b: HTMLButtonElement) => () => {
+			root.dataset.filter = b.dataset.f;
+			filters.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+		};
+		const handlers = filters.map((b) => [b, onFilter(b)] as const);
+		handlers.forEach(([b, f]) => b.addEventListener('click', f));
 		paint();
 		window.addEventListener('sd-progress', paint);
-		root.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) =>
-			b.addEventListener('click', () => {
-				root.dataset.filter = b.dataset.f;
-				root.querySelectorAll('[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-			}),
-		);
+		cleanup = () => {
+			window.removeEventListener('sd-progress', paint);
+			handlers.forEach(([b, f]) => b.removeEventListener('click', f));
+		};
 	}
+	document.addEventListener('astro:page-load', bind);
 </script>
 
 <style>

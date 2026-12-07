@@ -31,6 +31,7 @@ export default defineConfig({
 				Header: './src/components/overrides/Header.astro',
 				Hero: './src/components/overrides/Hero.astro',
 				Pagination: './src/components/overrides/Pagination.astro',
+				Head: './src/components/overrides/Head.astro',
 			},
 			expressiveCode: {
 				themes: ['github-dark-default'],
