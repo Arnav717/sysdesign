@@ -1,0 +1,189 @@
+---
+title: Message queues and streams
+description: Doing work asynchronously. Queues vs pub/sub vs logs, Kafka topics, partitions, offsets and consumer groups, ordering, delivery guarantees (at-most, at-least, exactly-once), retries, dead-letter queues and back-pressure.
+sidebar:
+  order: 9
+minutes: 12
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, LinkedIn, Uber, Netflix, Flipkart, Swiggy, Zomato, PhonePe]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+When you place an order on Swiggy, the app answers in under a second. But a lot more has to happen: charge the payment, tell the restaurant, find a delivery partner, send a confirmation, update analytics. If the order API did all of that before replying, it would be slow, and one slow step (say, the SMS provider) would break ordering for everyone.
+
+Instead, the order service saves the order, drops a message saying **"order 981 was placed"** onto a **message queue**, and replies. Other services pick up the message and do their part **asynchronously**, in the background.
+
+## Why put a queue in the middle
+
+1. **Decoupling:** the producer doesn't know or care who consumes. Add a "loyalty points" service later without touching the order service.
+2. **Absorbing spikes (load levelling):** at dinner time orders come in 10× faster. The queue buffers them, and workers process at a steady rate instead of falling over.
+3. **Reliability:** if the notification service is down for 5 minutes, messages wait in the queue. Nothing is lost.
+4. **Faster responses:** the user only waits for the essential part.
+
+The cost: the work isn't done when the API returns, so the system is **eventually consistent**, and you now have to think about **duplicates, ordering and failures**. That's most of this lesson.
+
+## Three shapes: queue, pub/sub, log
+
+<FlowAnimation
+	client:visible
+	title="Queue vs pub/sub vs log"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'p', label: 'Order service', sub: 'producer', x: 100, y: 135, kind: 'server', w: 130 },
+		{ id: 'q', label: 'Broker', x: 330, y: 135, kind: 'queue' },
+		{ id: 'c1', label: 'Worker 1', x: 570, y: 50, kind: 'server' },
+		{ id: 'c2', label: 'Worker 2', x: 570, y: 135, kind: 'server' },
+		{ id: 'c3', label: 'Email service', x: 570, y: 220, kind: 'server' },
+	]}
+	edges={[['p', 'q'], ['q', 'c1'], ['q', 'c2'], ['q', 'c3']]}
+	scenarios={[
+		{ name: 'Work queue', steps: [
+			{ caption: 'Work queue (SQS, RabbitMQ): the producer sends a job.', from: 'p', to: 'q', label: 'resize image 1' },
+			{ caption: 'Exactly ONE worker gets it. Workers share the work.', from: 'q', to: 'c1', tone: 'green', label: 'image 1' },
+			{ caption: 'The next job goes to a different worker. Add workers to go faster.', from: 'q', to: 'c2', tone: 'green', label: 'image 2' },
+			{ caption: 'When a worker finishes, it ACKs and the message is deleted. If it crashes before acking, the message becomes visible again and another worker retries it.', from: 'c2', to: 'q', tone: 'green', label: 'ack' },
+		] },
+		{ name: 'Pub/sub', steps: [
+			{ caption: 'Pub/sub (SNS, Google Pub/Sub, Redis pub/sub): the producer publishes an event to a topic.', from: 'p', to: 'q', label: 'OrderPlaced 981' },
+			{ caption: 'EVERY subscriber gets its own copy: payments…', from: 'q', to: 'c1', tone: 'violet', label: 'OrderPlaced' },
+			{ caption: '…the restaurant service…', from: 'q', to: 'c2', tone: 'violet', label: 'OrderPlaced' },
+			{ caption: '…and email. This is fan-out: one event, many independent reactions.', from: 'q', to: 'c3', tone: 'violet', label: 'OrderPlaced' },
+		] },
+		{ name: 'Log (Kafka)', steps: [
+			{ caption: 'Log (Kafka, Kinesis, Pulsar): the producer appends an event to the end of a durable log.', from: 'p', to: 'q', label: 'append @ offset 5001' },
+			{ caption: 'Consumers READ the log; nothing is deleted when they do. Each consumer group remembers its own position (offset).', from: 'q', to: 'c1', tone: 'green', label: 'read 5001' },
+			{ caption: 'Another group reads the same events independently, at its own pace.', from: 'q', to: 'c3', tone: 'green', label: 'read 4987' },
+			{ caption: 'Events stay for days (retention). A new service, or a bug fix, can REPLAY history from any offset.', from: 'q', to: 'c2', tone: 'amber', label: 'replay from 0' },
+		] },
+	]}
+/>
+
+| | Work queue | Pub/sub | Log / stream |
+|---|---|---|---|
+| Each message goes to | **One** consumer | **Every** subscriber | Every **consumer group** (one member per group) |
+| After consuming | Deleted | Gone (if nobody's listening, lost) | **Kept** until retention expires |
+| Replay old messages | No | No | **Yes** |
+| Ordering | Mostly none (FIFO queues exist, slower) | None | **Per partition** |
+| Throughput | High | High | **Very high** (millions/s) |
+| Examples | SQS, RabbitMQ, Celery | SNS, Redis pub/sub, Google Pub/Sub | **Kafka**, Kinesis, Pulsar, Redpanda |
+| Use for | Background jobs: emails, image resizing, exports | Fan-out of notifications to services | Event streams, activity tracking, CDC, analytics, anything many teams consume |
+
+## Kafka in detail
+
+Kafka is the default "stream" answer in interviews, so learn its vocabulary.
+
+- **Topic:** a named stream of events, like `orders`.
+- **Partition:** each topic is split into partitions, each an **append-only, ordered log**. Partitions are how Kafka scales: they live on different brokers and are read in parallel.
+- **Offset:** an event's position in its partition (0, 1, 2…).
+- **Key:** each message can have a key. **All messages with the same key go to the same partition**, so they stay **in order**. Use `order_id` as the key and every event for order 981 is processed in sequence.
+- **Consumer group:** a set of consumers sharing the work. **Each partition is read by exactly one consumer in the group.** So a topic with 12 partitions can be read by at most 12 consumers in one group in parallel; a 13th sits idle.
+- **Committed offset:** each group stores how far it has read per partition. After a crash it resumes from there.
+- **Replication:** each partition has a leader and followers on other brokers. Producers can wait for `acks=all` so a write survives a broker loss.
+- **Retention:** events are kept for a time (e.g. 7 days) or forever with **compaction** (keep only the latest value per key).
+
+### Ordering
+
+**Kafka only guarantees order within a partition.** If ordering matters for an entity (all updates to one order, all messages in one chat), make that entity's ID the **message key**. Never assume global order across a topic.
+
+## Delivery guarantees
+
+Networks fail between "process the message" and "tell the broker I'm done". Where that gap falls decides what can go wrong:
+
+| Guarantee | How | Risk | Use for |
+|---|---|---|---|
+| **At most once** | Commit / ack **before** processing | Crash after ack → message **lost** | Metrics, logs where loss is OK |
+| **At least once** | Process, **then** ack | Crash after processing, before ack → message **delivered again** | **Default for almost everything** |
+| **Exactly once** | At-least-once + **deduplication**, or Kafka transactions for Kafka-to-Kafka pipelines | Complexity | Payments, balances, counts that must be exact |
+
+True exactly-once delivery across arbitrary systems isn't achievable over an unreliable network. What you build is **effectively exactly-once processing**: deliver at least once, and make the consumer **idempotent**, so processing a message twice has the same effect as once. For example:
+
+```sql
+-- Record which messages we've handled, in the same transaction as the work.
+INSERT INTO processed_messages (message_id) VALUES ('evt_7f3a');  -- unique key: fails on a duplicate
+UPDATE wallets SET balance = balance + 500 WHERE user_id = 42;
+COMMIT;
+```
+
+More on this in [idempotency and retries](/hld/building-blocks/idempotency-and-retries/).
+
+## When things go wrong
+
+### Retries and dead-letter queues
+
+A message fails: a bug, bad data, a dependency down. Retry it, with **exponential backoff** (wait 1 s, 2 s, 4 s…). But some messages will **never** succeed (malformed data, a "poison message"). Retrying forever blocks everything behind it.
+
+So after N attempts, move it to a **dead-letter queue (DLQ)**: a side queue for failures. Alert on it, inspect it, fix the bug, and replay the messages from the DLQ.
+
+### Back-pressure and consumer lag
+
+If producers are faster than consumers for long enough, the backlog grows. In Kafka this is **consumer lag**: how far behind the latest offset a group is. Watch it like you watch CPU.
+
+- Add consumers (up to the number of partitions; plan partition count for future scale).
+- Make consumers faster (batching, more efficient writes).
+- If it's a spike, the queue is doing its job: absorbing it. If it's permanent, you need more capacity.
+
+### The dual-write problem
+
+A classic bug: the order service writes the order to its database **and** publishes `OrderPlaced` to Kafka. If it crashes between the two, you have an order with no event, or an event with no order.
+
+Fix: the **outbox pattern**. Write the event into an `outbox` table **in the same database transaction** as the order. A separate relay (or CDC reading the DB log) publishes outbox rows to Kafka. Now they can't disagree.
+
+## Which broker?
+
+| Need | Pick |
+|---|---|
+| Simple background jobs, managed, no ops | **SQS** (+ SNS for fan-out) |
+| Job queues with routing rules, priorities, per-message acks | **RabbitMQ** |
+| High-volume event streams, replay, many consumers, ordering per key | **Kafka** (or Kinesis, Pulsar, Redpanda) |
+| Long multi-step workflows with timers and retries (order → pay → ship) | A workflow engine: **Temporal**, AWS Step Functions |
+| Fire-and-forget fan-out between your own servers, loss OK | **Redis pub/sub** |
+
+<Soundbite>
+"After saving the order, the order service writes an OrderPlaced event to an outbox table in the same transaction; a relay publishes it to a Kafka topic keyed by order ID, so all events for one order stay in order. Payments, restaurant and notification services each have their own consumer group. Consumers are idempotent, since delivery is at-least-once, and failures go to a dead-letter queue after a few retries with backoff."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "A consumer crashes after processing but before acknowledging. What happens?", a: "The message is **delivered again**. That's at-least-once delivery, so consumers must be **idempotent**: dedupe on a message ID or make the operation safe to repeat." },
+		{ q: "How do you keep events for the same order in sequence in Kafka?", a: "Use the **order ID as the partition key**. Kafka only guarantees order within a partition, and one consumer in a group reads each partition." },
+		{ q: "Consumers are falling behind (lag growing). What do you do?", a: "Add consumers, up to the **number of partitions**; add partitions if needed; batch work; move slow side-effects out of the hot path; check for a poison message being retried forever (send it to a **DLQ**)." },
+		{ q: "How do you write to the database and publish an event without losing either?", a: "The **outbox pattern**: write the row and an outbox record in the same DB transaction; a relay (or CDC) publishes outbox records to the queue. Never write to the DB and the queue as two separate steps." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Assuming exactly-once delivery.** Say "at-least-once with idempotent consumers".
+- **Assuming global ordering in Kafka.** Order is per partition; pick the right key.
+- **More consumers than partitions**, expecting more speed. Extra consumers sit idle.
+- **No DLQ**, so one poison message blocks a partition forever.
+- **Dual writes** to a database and a broker without an outbox.
+- **Using a queue where the user needs the answer now.** Queues are for work that can finish later.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Five services need to react to every OrderPlaced event, and a new analytics team wants last week\'s events too. Best fit?', options: ['An SQS work queue', 'A Kafka topic with a consumer group per service', 'Redis pub/sub', 'Direct HTTP calls from the order service'], answer: 1, explain: 'A log keeps events after reading, lets every group consume independently, and supports replay for the new team.' },
+		{ q: 'All updates to the same order must be processed in order. What do you do in Kafka?', options: ['Use one partition for the whole topic', 'Use order_id as the message key', 'Use a random key', 'Kafka guarantees global order already'], answer: 1, explain: 'Same key → same partition → ordered. One partition for everything would work but kills parallelism.' },
+		{ q: 'A topic has 8 partitions. You run 12 consumers in one group. What happens?', options: ['All 12 share the load evenly', '8 consumers get one partition each; 4 sit idle', 'Kafka creates 4 more partitions', 'Messages are duplicated'], answer: 1, explain: 'Within a group, each partition goes to exactly one consumer. Parallelism is capped by the partition count.' },
+		{ q: 'A consumer processes a payment, then crashes before committing the offset. With at-least-once delivery, what happens next, and what protects you?', options: ['The message is lost; nothing helps', 'The message is redelivered; an idempotent consumer (dedupe by message ID) prevents a double charge', 'Kafka rolls back the payment', 'The DLQ handles it'], answer: 1, explain: 'At-least-once means redelivery after crashes. Idempotency makes the second processing a no-op.' },
+		{ q: 'The service writes an order to Postgres and then publishes to Kafka. Sometimes events are missing. Fix?', options: ['Publish first, then write', 'Retry the publish forever', 'Outbox pattern: write the event in the same DB transaction, and relay it to Kafka', 'Use a bigger Kafka cluster'], answer: 2, explain: 'Two separate writes can\'t be atomic. The outbox makes the event part of the DB transaction; a relay or CDC publishes it reliably.' },
+	]}
+/>
+
+<Takeaways>
+- Queues give **decoupling, spike absorption, reliability and faster responses**, at the cost of eventual consistency.
+- **Work queue** = one consumer per message. **Pub/sub** = every subscriber. **Log (Kafka)** = durable, replayable, every consumer group.
+- Kafka: **topics → partitions → offsets**; **same key = same partition = ordered**; parallelism ≤ partitions per group.
+- Default to **at-least-once + idempotent consumers** ("effectively exactly-once").
+- Plan failure: **retries with backoff, DLQ, consumer lag alerts**, and the **outbox pattern** for DB + event writes.
+</Takeaways>

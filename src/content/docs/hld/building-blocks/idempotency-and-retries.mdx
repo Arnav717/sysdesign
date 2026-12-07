@@ -1,0 +1,193 @@
+---
+title: Idempotency, retries and circuit breakers
+description: Making failures safe. Idempotency keys for payments and orders, timeouts, retries with exponential backoff and jitter, retry storms, circuit breakers, bulkheads, load shedding and graceful degradation.
+sidebar:
+  order: 11
+minutes: 13
+difficulty: intermediate
+priority: good-to-know
+companies: [Stripe, Razorpay, PhonePe, Amazon, Uber, Netflix, Flipkart]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+In a distributed system, calls fail all the time: timeouts, dropped connections, a server restarting mid-request. The natural fix is to **try again**. But retrying is only safe if doing something **twice** has the same result as doing it **once**.
+
+You tap "Pay ₹499". The request reaches the server, the payment goes through, and then your phone loses signal before the reply arrives. The app sees a timeout. **Did the payment happen?** The app can't know. If it retries and the server charges again, you've paid twice.
+
+This lesson is about making that situation safe, and about retrying without making outages worse.
+
+## Idempotency
+
+An operation is **idempotent** if repeating it has the same effect as doing it once.
+
+| Operation | Idempotent? | Why |
+|---|---|---|
+| `SET balance = 500` | Yes | Same end state however many times |
+| `balance = balance + 100` | **No** | Each repeat adds again |
+| `DELETE /orders/9` | Yes | Already deleted stays deleted |
+| `POST /payments` | **No** (by default) | Each call creates a new payment |
+| "Mark notification 77 as read" | Yes | |
+| "Send an SMS" | **No** | Each call sends one more |
+
+Some operations are naturally idempotent. For the rest (creating things, moving money, sending messages), you **make** them idempotent.
+
+## Idempotency keys
+
+The client generates a unique ID **for the action** (not for the attempt) and sends it with every retry. Stripe, Razorpay, Adyen and most payment APIs work this way.
+
+<FlowAnimation
+	client:visible
+	title="A payment retried safely"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 'app', label: 'Mobile app', x: 90, y: 130, kind: 'client' },
+		{ id: 'api', label: 'Payments API', x: 340, y: 130, kind: 'server' },
+		{ id: 'db', label: 'Idempotency store', sub: 'key → result', x: 580, y: 60, kind: 'db', w: 150 },
+		{ id: 'bank', label: 'Bank / PSP', x: 580, y: 210, kind: 'plain' },
+	]}
+	edges={[['app', 'api'], ['api', 'db'], ['api', 'bank']]}
+	steps={[
+		{ caption: 'The app creates key 8f2c… when the user taps Pay, and sends it in a header.', from: 'app', to: 'api', label: 'POST /payments  Idempotency-Key: 8f2c' },
+		{ caption: 'The API inserts the key with status "in progress". The key column is UNIQUE, so only one request can claim it.', from: 'api', to: 'db', tone: 'amber', label: 'INSERT 8f2c (in progress)' },
+		{ caption: 'It charges the card.', from: 'api', to: 'bank', label: 'charge ₹499' },
+		{ caption: 'The charge succeeds. The API saves the result against the key.', from: 'api', to: 'db', tone: 'green', label: '8f2c → success, pay_71' },
+		{ caption: 'The reply is lost: the phone drops off the network.', from: 'api', to: 'app', tone: 'red', label: '201 (lost)' },
+		{ caption: 'The app times out and retries with the SAME key.', from: 'app', to: 'api', label: 'POST /payments  Idempotency-Key: 8f2c' },
+		{ caption: 'The key already exists with a saved result. The API does NOT charge again.', from: 'api', to: 'db', tone: 'amber', label: 'lookup 8f2c' },
+		{ caption: 'It returns the original response. The user paid exactly once.', from: 'api', to: 'app', tone: 'green', label: '201 pay_71 (replayed)' },
+	]}
+/>
+
+Implementation details interviewers probe:
+
+- **Claim the key atomically:** a unique constraint (or `SET key NX` in Redis), so two concurrent retries can't both proceed.
+- **Handle "in progress":** if a retry arrives while the first attempt is still running, return `409 Conflict` or wait, but don't start a second charge.
+- **Store the response**, not just "seen", so the retry gets the same answer (same payment ID).
+- **Check the request matches:** same key with a different amount is a client bug; reject it.
+- **Expire keys** after a reasonable time (Stripe keeps them about 24 hours).
+- **Keep the key and the side effect consistent:** ideally in the same database transaction. When the side effect is external (the bank), pass the key **downstream** too, so the bank deduplicates as well.
+
+The same idea works for **message consumers**: use the event's ID as the key, so a redelivered message is skipped ([message queues](/hld/building-blocks/message-queues/)).
+
+## Timeouts: the first line of defence
+
+Every network call needs a **timeout**. Without one, a hung dependency holds your threads and connections forever, and soon your service hangs too.
+
+- Set timeouts from the dependency's normal latency, e.g. a bit above its **p99**.
+- Use a **deadline** for the whole request (say 2 s) and pass the remaining time downstream, so inner calls don't keep working after the user has given up. gRPC does this natively.
+- Remember that a timeout means **"unknown"**, not "failed". The work may have happened. That's why idempotency matters.
+
+## Retries done right
+
+Retry only what can succeed on a second try:
+
+| Retry | Don't retry |
+|---|---|
+| Timeouts, connection resets | `400` bad request, validation errors |
+| `503` unavailable, `429` (after `Retry-After`) | `401` / `403` |
+| `500` from a known flaky dependency, **if idempotent** | `404`, `409` business conflicts |
+| | Anything non-idempotent without a key |
+
+### Exponential backoff with jitter
+
+Retrying immediately just hits the struggling server again. Wait longer each time: 100 ms, 200 ms, 400 ms, 800 ms… (**exponential backoff**), up to a cap and a maximum number of attempts.
+
+But if 10,000 clients failed at the same moment, they'd all retry at 100 ms, then all at 200 ms: synchronized waves. Add **jitter** (randomness):
+
+```text
+sleep = random(0, min(cap, base * 2^attempt))     # "full jitter"
+```
+
+Now retries spread out evenly over time instead of arriving in spikes.
+
+### Retry storms
+
+Retries multiply. If each of 4 layers (app → gateway → service → DB client) retries 3 times, one failing call can become **3⁴ = 81** calls at the bottom, exactly when the bottom is already struggling. Rules:
+
+- **Retry at one layer**, usually the one closest to the caller or the edge.
+- Use a **retry budget:** retries may add at most ~10% extra load; beyond that, fail fast.
+- Respect `Retry-After` and back-pressure signals.
+
+## Circuit breakers
+
+If a dependency is clearly down, stop calling it for a while. Waiting for timeouts on every request wastes threads and adds latency, and the extra traffic slows its recovery.
+
+A **circuit breaker** wraps calls to a dependency and has three states:
+
+<FlowAnimation
+	client:visible
+	title="Circuit breaker states"
+	width={680}
+	height={250}
+	nodes={[
+		{ id: 'svc', label: 'Order service', x: 100, y: 125, kind: 'server', w: 130 },
+		{ id: 'cb', label: 'Circuit breaker', x: 340, y: 125, kind: 'plain', w: 140 },
+		{ id: 'dep', label: 'Recommendations', sub: 'dependency', x: 580, y: 125, kind: 'server', w: 150 },
+	]}
+	edges={[['svc', 'cb'], ['cb', 'dep']]}
+	steps={[
+		{ caption: 'CLOSED (normal): calls pass through. The breaker counts failures over a rolling window.', from: 'cb', to: 'dep', label: 'call', badges: { cb: { text: 'CLOSED', tone: 'green' } } },
+		{ caption: 'The dependency starts failing. Over 50% of the last 20 calls failed → the breaker trips.', from: 'dep', to: 'cb', tone: 'red', label: 'timeout ×12', badges: { cb: { text: 'TRIPPED', tone: 'red' } } },
+		{ caption: 'OPEN: calls fail immediately, without touching the dependency. The service uses a fallback (e.g. show popular items instead of personalised ones).', from: 'cb', to: 'svc', tone: 'amber', label: 'fail fast → fallback', badges: { cb: { text: 'OPEN', tone: 'red' } } },
+		{ caption: 'After a cool-down (say 30 s): HALF-OPEN. A few trial calls are let through.', from: 'cb', to: 'dep', tone: 'amber', label: 'trial call', badges: { cb: { text: 'HALF-OPEN', tone: 'amber' } } },
+		{ caption: 'Trials succeed → back to CLOSED. (If they fail, back to OPEN for another cool-down.)', from: 'dep', to: 'cb', tone: 'green', label: 'ok', badges: { cb: { text: 'CLOSED', tone: 'green' } } },
+	]}
+/>
+
+Libraries: Resilience4j (Java), Polly (.NET), and service meshes like Envoy/Istio (outlier detection) provide this.
+
+## More ways to fail gracefully
+
+- **Fallbacks / graceful degradation:** recommendations down → show bestsellers. Reviews slow → render the page without them. Decide upfront what's **essential** (checkout) and what's **optional** (recommendations, "people also bought").
+- **Bulkheads:** give each dependency its own thread pool or connection pool, like watertight compartments in a ship. A slow reviews service can then use up only **its** pool, not the threads checkout needs.
+- **Load shedding:** when overloaded, reject some requests early (fast `503`), prioritising important traffic (checkout over browsing), instead of letting latency climb for everyone.
+- **Hedged requests:** for latency-critical reads, if the first replica hasn't answered by its p95, send the same request to a second one and take whichever answers first. Only for idempotent reads.
+
+<Soundbite>
+"Clients send an idempotency key with every payment request; the API claims the key with a unique constraint, stores the response, and replays it on retries, so a retry never charges twice. Calls between services have timeouts based on p99 latency and a per-request deadline. Only the edge retries, with exponential backoff and full jitter. Optional dependencies like recommendations sit behind circuit breakers with fallbacks, so checkout keeps working if they fail."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "How long do you keep idempotency keys?", a: "At least as long as clients might retry: commonly **24 hours** to a few days. Store the key with the request hash and the response, and reject reuse of a key with a different request body." },
+		{ q: "Why add jitter to exponential backoff?", a: "Without it, thousands of clients that failed together **retry together**, hitting the recovering service in waves. Random jitter spreads the retries out." },
+		{ q: "When does a circuit breaker open, and what does the caller do meanwhile?", a: "When errors or timeouts cross a threshold in a window. While open, calls **fail fast** and the caller uses a fallback (cached data, a default, a queued request). After a cool-down it lets a few test calls through (half-open)." },
+		{ q: "A payment call times out. Was the customer charged?", a: "You **don't know**. Retry with the **same idempotency key** so the provider returns the original result, or query the payment status before retrying. Never retry a charge without one." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Retrying non-idempotent operations** (payments, orders, SMS) without an idempotency key.
+- **Generating a new key per attempt.** The key identifies the **action**, so retries must reuse it.
+- **No timeouts**, or a timeout longer than the caller's own timeout.
+- **Retries at every layer**, multiplying load during an outage.
+- **Backoff without jitter**, causing synchronized retry waves.
+- **Treating a timeout as a failure.** It means "unknown"; reconcile or retry idempotently.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Which operation is idempotent?', options: ['balance = balance + 100', 'POST /orders', 'PUT /users/42 { "name": "Asha" }', 'Send a welcome email'], answer: 2, explain: 'PUT replaces the resource with the same content each time, so repeating it changes nothing further.' },
+		{ q: 'The app times out on a payment request and retries. How does the server avoid charging twice?', options: ['It checks the amount', 'The client resends the same idempotency key; the server finds the stored result and returns it instead of charging again', 'It waits 5 seconds', 'It uses a circuit breaker'], answer: 1, explain: 'The key identifies the action. A stored result for that key means the work was already done.' },
+		{ q: '10,000 clients fail at the same moment and retry with backoff 100 ms, 200 ms, 400 ms… What goes wrong, and what fixes it?', options: ['Nothing', 'Their retries arrive in synchronized waves; add random jitter', 'Backoff is too slow; retry immediately', 'Use a bigger database'], answer: 1, explain: 'Identical schedules make retries arrive together. Jitter spreads them out.' },
+		{ q: 'A dependency is completely down. What does an open circuit breaker do?', options: ['Retries faster', 'Fails calls immediately (often with a fallback) without calling the dependency, then tests it again after a cool-down', 'Queues calls until it returns', 'Restarts the dependency'], answer: 1, explain: 'Failing fast frees resources and gives the dependency room to recover. Half-open trials decide when to close again.' },
+		{ q: 'Four layers each retry 3 times. Worst case, how many calls can one user request cause at the bottom layer?', options: ['4', '12', '81', '3'], answer: 2, explain: '3 × 3 × 3 × 3 = 81. That\'s why you retry at one layer only, with a retry budget.' },
+	]}
+/>
+
+<Takeaways>
+- Retries are only safe for **idempotent** operations. Make creates and money movements idempotent with **idempotency keys** (claim atomically, store the response, expire later).
+- Every call needs a **timeout**; propagate a **deadline**. A timeout means **unknown**, not failed.
+- Retry only retryable errors, with **exponential backoff + jitter**, at **one layer**, within a **retry budget**.
+- **Circuit breakers** (closed → open → half-open) fail fast when a dependency is down.
+- Plan **fallbacks, bulkheads and load shedding** so optional parts can fail without taking down the essential path.
+</Takeaways>

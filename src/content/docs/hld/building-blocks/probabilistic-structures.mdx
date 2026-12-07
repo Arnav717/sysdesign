@@ -1,0 +1,137 @@
+---
+title: Bloom filters, HyperLogLog and count-min sketch
+description: Trading a little accuracy for huge memory savings. Bloom filters with a live bit-array demo, HyperLogLog for counting unique visitors, count-min sketch for heavy hitters, and where each appears in interviews.
+sidebar:
+  order: 15
+minutes: 11
+difficulty: intermediate
+priority: deep-dive
+companies: [Google, Meta, Amazon, LinkedIn, Twitter, Cloudflare]
+---
+
+import BloomFilterViz from '../../../../components/viz/BloomFilterViz.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Some questions are expensive to answer exactly at scale:
+
+- "Has this user **ever** seen this post?" (billions of user–post pairs)
+- "How many **unique** visitors did this page get today?"
+- "Which hashtags are the **most frequent** this hour?"
+
+An exact answer means storing every item. **Probabilistic data structures** answer with a small, known error, using a tiny, fixed amount of memory, often kilobytes instead of gigabytes. When "about right" is good enough, they're the standard tool, and naming them at the right moment impresses interviewers.
+
+## Bloom filter: "definitely not" or "maybe"
+
+A Bloom filter answers **"is X in the set?"** with either:
+
+- **"Definitely not"**: always correct.
+- **"Maybe"**: usually correct, occasionally a **false positive**.
+
+How it works: a bit array (all zeros) and **k** hash functions.
+
+- **Add X:** hash X with each function, set those k bits to 1.
+- **Check X:** hash X the same way. If **any** of those bits is 0, X was never added. If all are 1, it **probably** was (other items may have set those bits).
+
+<BloomFilterViz client:visible />
+
+Things to notice:
+
+- A "no" is never wrong. False **negatives** are impossible (as long as you never remove items).
+- As the filter fills up, false positives become more common. You size it in advance: about **10 bits per item gives ~1% false positives** (with ~7 hash functions). A billion items ≈ 1.2 GB, versus tens of GB for the actual keys.
+- You **can't delete** from a basic Bloom filter (clearing a bit might remove other items). **Counting Bloom filters** or **cuckoo filters** support deletes.
+
+Where they show up:
+
+| Use | How |
+|---|---|
+| **Skip disk reads in databases** | Each SSTable in Cassandra/RocksDB has a Bloom filter; a "no" avoids reading that file ([LSM trees](/hld/building-blocks/databases/)) |
+| **Cache penetration** | Check "does this ID exist?" before hitting the DB for requests with fake IDs ([caching](/hld/building-blocks/caching/)) |
+| **"Already seen" checks** | Web crawler: has this URL been crawled? Feed: has the user seen this post? |
+| **Username availability** | Fast "definitely available"; confirm "maybe taken" in the DB |
+| **Malicious URL lists** | Browsers check a local filter, then confirm with the server only on "maybe" |
+
+## HyperLogLog: counting unique things
+
+"How many **distinct** users visited today?" Exact counting means keeping a set of every user ID seen: hundreds of MB per counter, and you might want millions of counters (per page, per day).
+
+**HyperLogLog (HLL)** estimates distinct counts with about **1–2% error using ~12 KB**, no matter whether the true count is a thousand or a billion.
+
+The intuition: hash each item to a random-looking bit string. Rare patterns indicate many items. If you've seen a hash starting with 20 zeros, you've probably seen around 2²⁰ distinct items, because each extra leading zero is half as likely. HLL makes this reliable by splitting hashes into thousands of buckets and averaging.
+
+Two more properties make it practical:
+
+- **Mergeable:** the union of two HLLs is just a cheap merge. Daily uniques for a week = merge 7 daily sketches. (You can't add up exact daily counts, since the same user appears on several days.)
+- **Built in:** Redis has `PFADD` / `PFCOUNT` / `PFMERGE`. BigQuery, Druid, Presto and others have approximate distinct counts built on it.
+
+Use it for unique visitors, unique searchers, distinct IPs, "people who viewed this", where 1% error is fine. Don't use it for billing.
+
+## Count-min sketch: how often, roughly?
+
+"How many times was **#cricket** used this hour?" for millions of different hashtags. A **count-min sketch** is a small 2-D table of counters (d rows × w columns) with one hash function per row:
+
+- **Add X:** in each row, increment the counter at `hash_row(X)`.
+- **Estimate X:** read X's counter in every row and take the **minimum**.
+
+Collisions can only **add** to a counter, never subtract, so the estimate is never too low, and the minimum across rows is usually close. Memory is fixed regardless of how many distinct items there are.
+
+Combined with a small **heap** of the current top candidates, it gives **heavy hitters / top-K**: trending hashtags, most-viewed videos, hottest cache keys, top talkers in network traffic. We use it in the top-K problem.
+
+## Others worth one sentence each
+
+- **Skip list:** a sorted linked list with "express lanes" for O(log n) search; Redis sorted sets use one (leaderboards).
+- **Merkle tree:** a tree of hashes; compare two replicas by comparing root hashes and descending only into differing branches (anti-entropy in Cassandra/DynamoDB, Git, blockchains).
+- **Reservoir sampling:** keep a uniform random sample of a stream of unknown length.
+- **T-digest:** accurate percentiles (p99 latency) from a stream, mergeable across servers.
+
+## Choosing
+
+| Question | Structure | Error | Memory |
+|---|---|---|---|
+| Is X in the set? | **Bloom filter** | False positives only | ~10 bits per item for 1% |
+| How many distinct items? | **HyperLogLog** | ~1–2% | ~12 KB per counter |
+| How often did X occur? / top-K | **Count-min sketch** (+ heap) | Over-estimates only | Fixed table |
+| Percentiles of a stream | **T-digest** | Small, best at the tails | Small |
+
+<Soundbite>
+"To count unique viewers per video per day, I'd keep a HyperLogLog per video per day in Redis: about 12 KB each, roughly 1% error, and weekly uniques are just a merge of seven daily sketches. For trending hashtags, each stream worker keeps a count-min sketch plus a top-K heap per minute window, and we merge them. And the crawler uses a Bloom filter to skip URLs it has already seen."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "Can you remove an item from a Bloom filter?", a: "Not from a plain one, because clearing a bit may remove other items. Use a **counting Bloom filter** or a **cuckoo filter**, or rebuild periodically." },
+		{ q: "How big a Bloom filter for 100 million URLs at 1% false positives?", a: "About **10 bits per item**: 1 billion bits ≈ 120 MB, with about 7 hash functions." },
+		{ q: "Why can't you add daily HyperLogLog counts to get weekly uniques?", a: "The same users appear on several days, so adding counts double-counts them. **Merge** the daily sketches instead; HLL merges are exact unions." },
+		{ q: "How do you find the top 10 hashtags in a stream of billions?", a: "Each worker keeps a **count-min sketch** plus a small heap of candidates per time window; merge workers' results. Exact counts per tag would need memory for every tag ever seen." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Trusting a Bloom filter's "maybe"** without a real check when correctness matters.
+- **Deleting from a plain Bloom filter.**
+- **Undersizing**: false positives climb fast as the filter fills.
+- **Using approximate counts for money or limits** that must be exact.
+- **Adding exact daily unique counts** to get weekly uniques; overlaps make that wrong. Merge sketches instead.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'A Bloom filter says an item is NOT in the set. How sure can you be?', options: ['About 99%', 'Completely: Bloom filters have no false negatives', 'It depends on k', 'Not at all'], answer: 1, explain: 'If any of the item\'s bits is 0, it was never added. Only "maybe" can be wrong.' },
+		{ q: 'Best structure to count distinct daily visitors per page for millions of pages?', options: ['A set per page', 'A Bloom filter per page', 'A HyperLogLog per page', 'A count-min sketch'], answer: 2, explain: 'HLL estimates cardinality in ~12 KB with ~1% error and merges across days.' },
+		{ q: 'Count-min sketch estimates can be wrong in which direction?', options: ['Too low only', 'Too high only', 'Both', 'Never wrong'], answer: 1, explain: 'Hash collisions only add counts from other items, and taking the minimum across rows limits the over-estimate.' },
+		{ q: 'Why does Cassandra keep a Bloom filter per SSTable?', options: ['To compress data', 'To skip reading files that definitely don\'t contain the requested key', 'To sort keys', 'For replication'], answer: 1, explain: 'Reads would otherwise check many files. A "definitely not" avoids the disk read.' },
+	]}
+/>
+
+<Takeaways>
+- Probabilistic structures trade **small, known errors** for **huge memory savings**.
+- **Bloom filter:** set membership; "definitely not" or "maybe"; ~10 bits/item for 1%; no deletes (use counting/cuckoo filters).
+- **HyperLogLog:** distinct counts, ~1–2% error in ~12 KB, **mergeable** (Redis `PFADD`/`PFCOUNT`).
+- **Count-min sketch:** frequency estimates (never too low) → **heavy hitters / top-K** with a heap.
+- Know the one-liners: skip lists, Merkle trees, reservoir sampling, t-digest.
+</Takeaways>

@@ -1,22 +1,92 @@
 ---
 import Default from '@astrojs/starlight/components/PageTitle.astro';
-const data = Astro.locals.starlightRoute.entry.data as {
+import { HLD_MODULES } from '../../data/hld-modules.mjs';
+
+const route = Astro.locals.starlightRoute;
+const data = route.entry.data as {
+	title: string;
 	minutes?: number;
 	difficulty?: string;
+	priority?: 'must-know' | 'good-to-know' | 'deep-dive';
 	companies?: string[];
 };
-const { minutes, difficulty, companies = [] } = data;
+const { minutes, difficulty, priority, companies = [] } = data;
+const PRIORITY = { 'must-know': 'Must know', 'good-to-know': 'Good to know', 'deep-dive': 'Deep dive' };
 // Track overview pages (/hld/, /lld/, /start/) show the total for the whole track.
 const topic = Astro.url.pathname.match(/^\/(hld|lld|start)\/$/)?.[0];
+
+const TRACKS: Record<string, { label: string; href: string }> = {
+	start: { label: 'Start here', href: '/start/introduction/' },
+	hld: { label: 'High-Level Design', href: '/hld/' },
+	lld: { label: 'Low-Level Design', href: '/lld/' },
+};
+const parts = route.id.split('/').filter(Boolean);
+const track = TRACKS[parts[0]];
+const crumbs: { label: string; href?: string }[] = [];
+const mod = HLD_MODULES.find((m) => m.lessons.includes(route.id) || m.practice === route.id);
+if (mod) {
+	crumbs.push(TRACKS.hld, { label: mod.label });
+} else if (track && parts.length > 1) {
+	crumbs.push(track);
+	for (const seg of parts.slice(1, -1)) {
+		const word = seg === 'building-blocks' ? 'building blocks' : seg.replace(/-/g, ' ');
+		crumbs.push({ label: word.charAt(0).toUpperCase() + word.slice(1) });
+	}
+}
+const level = difficulty ? difficulty.charAt(0).toUpperCase() + difficulty.slice(1) : undefined;
 ---
+
+{crumbs.length > 0 && (
+	<nav class="crumbs" aria-label="Breadcrumb">
+		<ol>
+			{crumbs.map((c) => <li>{c.href ? <a href={c.href}>{c.label}</a> : <span>{c.label}</span>}</li>)}
+		</ol>
+	</nav>
+)}
 <Default />
-<div class="meta">
+<div class="meta" data-minutes={minutes} data-title={data.title}>
+	{priority && <span class={`prio ${priority}`}>{PRIORITY[priority]}</span>}
 	{minutes && <span>{minutes} min</span>}
-	{difficulty && <span class={`lvl ${difficulty}`}>{difficulty}</span>}
-	{companies.length > 0 && <span>Asked at: {companies.join(' · ')}</span>}
+	{level && <span class={`lvl ${difficulty}`}>{level}</span>}
 	<span class="views" data-views data-topic={topic} hidden></span>
+	<span class="done-tag" data-done-tag hidden>Completed</span>
 </div>
+{companies.length > 0 && (
+	<p class="asked"><span>Asked at</span> {companies.join(', ')}</p>
+)}
 <script>
+	import { isDone, visit } from '../../lib/progress';
+
+	const meta = document.querySelector<HTMLElement>('.meta[data-minutes]');
+	const minutes = Number(meta?.dataset.minutes || 0);
+
+	/** Lessons: remember the last one opened, show "Completed", and time left in the TOC. */
+	function lessonChrome() {
+		if (!minutes || !meta) return;
+		visit(location.pathname, meta.dataset.title || document.title);
+		const tag = document.querySelector<HTMLElement>('[data-done-tag]');
+		const paintDone = () => tag && (tag.hidden = !isDone(location.pathname));
+		paintDone();
+		window.addEventListener('sd-progress', paintDone);
+
+		const head = document.querySelector('starlight-toc h2');
+		const body = document.querySelector<HTMLElement>('.sl-markdown-content');
+		if (!head || !body) return;
+		const left = document.createElement('span');
+		left.className = 'sd-left';
+		head.append(left);
+		let raf = 0;
+		const update = () => {
+			raf = 0;
+			const r = body.getBoundingClientRect();
+			const read = Math.min(1, Math.max(0, (innerHeight - r.top) / r.height));
+			const m = Math.ceil(minutes * (1 - read));
+			left.textContent = read > 0.97 ? 'done' : `${m} min left`;
+		};
+		update();
+		addEventListener('scroll', () => (raf ||= requestAnimationFrame(update)), { passive: true });
+	}
+
 	const API = '/api/views';
 	const fmt = (n: number) =>
 		n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${n}`;
@@ -52,34 +122,106 @@ const topic = Astro.url.pathname.match(/^\/(hld|lld|start)\/$/)?.[0];
 			/* counter is optional: stay hidden if the API is unreachable */
 		}
 	}
-	run();
-	document.addEventListener('astro:page-load', run);
+	// Pages prerendered on hover must not count as views until the user actually opens them.
+	const doc = document as Document & { prerendering?: boolean };
+	if (doc.prerendering) {
+		document.addEventListener('prerenderingchange', () => { run(); lessonChrome(); }, { once: true });
+	} else {
+		run();
+		lessonChrome();
+	}
 </script>
 <style>
+	.crumbs ol {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		list-style: none;
+		margin: 0 0 0.875rem;
+		padding: 0;
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+	}
+	.crumbs li + li::before {
+		content: '/';
+		margin-inline: 0.5rem;
+		color: #4d4d4d;
+	}
+	.crumbs a {
+		color: var(--sd-dim);
+		text-decoration: none;
+	}
+	.crumbs a:hover {
+		color: var(--sd-white);
+	}
 	.meta {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
-		margin-top: 0.9rem;
+		align-items: center;
+		margin-top: 0.875rem;
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
 	}
 	.meta:not(:has(span:not([hidden]))) {
 		display: none;
 	}
-	.meta span {
-		font-size: 0.76rem;
-		color: var(--sd-dim);
-		border: 1px solid var(--sd-line);
-		border-radius: 999px;
-		padding: 0.15rem 0.65rem;
-	}
 	.meta span[hidden] {
 		display: none;
 	}
-	.lvl.beginner { color: var(--sd-green); border-color: #234a35; }
-	.lvl.intermediate { color: var(--sd-amber); border-color: #4a3c23; }
-	.lvl.advanced { color: var(--sd-red); border-color: #4a2323; }
-	.views::before {
-		content: '◉ ';
-		color: var(--sd-accent);
+	.meta span:not([hidden]) ~ span:not([hidden])::before {
+		content: '';
+		display: inline-block;
+		width: 1px;
+		height: 0.75rem;
+		margin-inline: 0.75rem;
+		background: var(--sd-line-strong);
+		vertical-align: -0.1rem;
+	}
+	.lvl {
+		color: var(--sd-dim);
+	}
+	.lvl::after {
+		content: '';
+		display: inline-block;
+		width: 6px;
+		height: 6px;
+		margin-inline-start: 0.4rem;
+		border-radius: 50%;
+		vertical-align: 0.1rem;
+		background: currentColor;
+	}
+	.lvl.beginner::after { background: var(--sd-green); }
+	.lvl.intermediate::after { background: var(--sd-amber); }
+	.lvl.advanced::after { background: var(--sd-red); }
+	.prio {
+		color: var(--sd-white);
+	}
+	.prio.good-to-know,
+	.prio.deep-dive {
+		color: var(--sd-dim);
+	}
+	.prio::before {
+		content: '';
+		display: inline-block;
+		width: 6px;
+		height: 6px;
+		margin-inline-end: 0.4rem;
+		border-radius: 1px;
+		vertical-align: 0.1rem;
+		background: var(--sd-accent);
+	}
+	.prio.good-to-know::before { background: var(--sd-faint); }
+	.prio.deep-dive::before { background: var(--sd-violet); }
+	.done-tag {
+		color: var(--sd-green);
+	}
+	.asked {
+		margin: 0.5rem 0 0;
+		font-size: 0.8125rem;
+		color: var(--sd-dim);
+	}
+	.asked span {
+		color: var(--sd-faint);
+		margin-inline-end: 0.25rem;
 	}
 </style>

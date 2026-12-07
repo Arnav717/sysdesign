@@ -2,9 +2,10 @@
 title: Consistent hashing
 description: How to spread keys across servers so that adding or removing a server moves as few keys as possible. Includes an interactive 3D hash ring.
 sidebar:
-  order: 2
-minutes: 30
+  order: 7
+minutes: 16
 difficulty: intermediate
+priority: must-know
 companies: [Amazon, Google, Microsoft, Uber, Atlassian, Discord]
 ---
 
@@ -13,6 +14,7 @@ import HashRing3D from '../../../../components/viz/HashRing3D.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
 
 When data or traffic is too big for one machine, you split it across many. Each key (a user ID, a cache key, a file name) must go to exactly one server, and every client must agree **which** one, without asking a central directory every time.
 
@@ -236,9 +238,18 @@ Consistent hashing usually comes up when you **shard** a cache or database, or w
 
 Likely follow-ups:
 - **"How do you find a key's server quickly?"** Sorted array/tree of positions + binary search, O(log V).
-- **"How do you handle a hot key?"** Consistent hashing spreads *keys*, not *traffic*. A single hot key still lands on one server. Fix it with a local cache or by replicating that key (see [Caching → Hot key](/hld/building-blocks/caching/#hot-key)).
+- **"How do you handle a hot key?"** Consistent hashing spreads *keys*, not *traffic*. A single hot key still lands on one server. Fix it with a local cache or by replicating that key (see [Caching → Hot key](/hld/building-blocks/cache-eviction-and-invalidation/#hot-key)).
 - **"What about bigger machines?"** More vnodes for bigger machines.
 - **"Who knows the ring layout?"** Either clients get it from a config service (like ZooKeeper / etcd), or nodes share it with each other by **gossip** (Cassandra).
+
+<FollowUps
+	items={[
+		{ q: "Why not just use `hash(key) % N`?", a: "Changing N remaps almost **every** key, so adding one cache node empties the whole cache. Consistent hashing moves only about **1/N** of keys." },
+		{ q: "Why do we need virtual nodes?", a: "With few points on the ring, servers own **uneven arcs** and one server's failure dumps its whole range on a single neighbour. Many virtual nodes per server even out load and spread a failed node's keys across all others." },
+		{ q: "How do you give a bigger machine more load?", a: "Give it **more virtual nodes**, proportional to its capacity." },
+		{ q: "Where is consistent hashing used in practice?", a: "Dynamo-style stores (Cassandra, DynamoDB) to place partitions and replicas, client-side sharding for Memcached, and some load balancers for sticky routing (Maglev, Envoy's ring hash)." },
+	]}
+/>
 
 ## Common mistakes
 

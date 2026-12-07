@@ -41,7 +41,7 @@ function Out({ label, value, math }: { label: string; value: string; math: strin
 	return (
 		<div style={{ border: '1px solid var(--sd-line)', borderRadius: 8, padding: '0.6rem 0.75rem', background: 'var(--sd-panel-2)' }}>
 			<div style={{ fontSize: 11, color: 'var(--sd-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</div>
-			<div style={{ fontSize: 20, fontWeight: 650, color: '#f2f4f7', margin: '2px 0' }}>{value}</div>
+			<div style={{ fontSize: 20, fontWeight: 650, color: '#ededed', margin: '2px 0' }}>{value}</div>
 			<div style={{ fontSize: 11, color: 'var(--sd-dim)', fontFamily: 'var(--sl-font-mono)' }}>{math}</div>
 		</div>
 	);

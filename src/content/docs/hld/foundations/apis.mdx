@@ -1,0 +1,231 @@
+---
+title: APIs and real-time updates
+description: REST vs gRPC vs GraphQL, how to design endpoints in an interview, pagination, and how servers push updates with polling, long polling, SSE and WebSockets.
+sidebar:
+  order: 4
+minutes: 12
+difficulty: beginner
+priority: must-know
+companies: [Amazon, Google, Meta, Microsoft, Stripe, Uber, Atlassian]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+An **API** (application programming interface) is the contract between two programs: what you can ask for, how to ask, and what you get back. In a design interview, step 3 is usually "define the API", and it's where you prove you understand what the system actually does.
+
+This lesson covers two questions:
+
+1. **Which style** should the API use? REST, gRPC or GraphQL.
+2. **How does the server tell the client something new happened?** Polling, long polling, Server-Sent Events or WebSockets.
+
+## REST: the default
+
+REST models your system as **resources** (nouns) with URLs, and uses **HTTP methods** (verbs) to act on them.
+
+```text
+GET    /users/42              read user 42
+POST   /users                 create a user
+PATCH  /users/42              change some fields of user 42
+PUT    /users/42              replace user 42 entirely
+DELETE /users/42              delete user 42
+
+GET    /users/42/orders       list user 42's orders
+POST   /orders/9/cancel       an action that isn't simple CRUD
+```
+
+Rules that make a REST API look professional:
+
+- **Nouns in URLs, verbs in methods.** `POST /orders`, not `POST /createOrder`.
+- **Status codes mean something.** `201` created, `400` bad input, `401` not logged in, `403` not allowed, `404` not found, `409` conflict, `429` rate limited, `5xx` our fault.
+- **Know which methods are idempotent**, meaning calling them twice has the same effect as once. `GET`, `PUT` and `DELETE` are. `POST` is not, which is why payment APIs add an **idempotency key** (covered in the [idempotency lesson](/hld/building-blocks/idempotency-and-retries/)).
+- **Version the API**: `/v1/orders`, so you can change it without breaking old clients.
+- **Never return unbounded lists.** Paginate.
+
+### Pagination: offset vs cursor
+
+| | Offset | Cursor |
+|---|---|---|
+| Request | `GET /posts?offset=40&limit=20` | `GET /posts?after=post_8812&limit=20` |
+| How the DB finds the page | Skips 40 rows, then reads 20. Gets slower deeper in. | Jumps straight to `id < 8812` using an index |
+| New items arrive while scrolling | Pages shift: you see **duplicates or miss items** | Stable |
+| Jump to page 37 | Easy | Not possible |
+| Use for | Admin tables, small lists | **Feeds, timelines, chat history, anything large or live** |
+
+In interviews, **default to cursor pagination** for anything feed-like, and say why.
+
+## gRPC: fast calls between your own services
+
+gRPC lets one service call a function on another as if it were local. You define the API in a `.proto` file, and code is generated for both sides.
+
+```protobuf
+service OrderService {
+  rpc GetOrder (GetOrderRequest) returns (Order);
+  rpc WatchOrder (GetOrderRequest) returns (stream OrderUpdate);
+}
+```
+
+- Messages are **Protocol Buffers**: compact binary, much smaller and faster to parse than JSON.
+- Runs on **HTTP/2**, so many calls share one connection, and it supports **streaming** in both directions.
+- **Strict schema**: both sides agree on types at compile time.
+- Downside: browsers can't call it directly (without a proxy), and binary payloads are harder to debug with `curl`.
+
+**Use it for service-to-service** traffic inside your backend, where speed and strict contracts matter.
+
+## GraphQL: the client picks the fields
+
+GraphQL exposes **one endpoint**. The client sends a query describing exactly the shape it wants:
+
+```graphql
+query {
+  user(id: 42) {
+    name
+    avatarUrl
+    orders(last: 3) { id total status }
+  }
+}
+```
+
+- **No over-fetching** (fields you don't need) or **under-fetching** (needing 3 calls for one screen). Great for mobile apps with many different screens.
+- Harder to **cache** with plain HTTP caches (everything is `POST /graphql`).
+- Easy to write **expensive queries** by accident. Nested fields can trigger the **N+1 problem**: 1 query for orders, then 1 query per order for its items. You need batching (e.g. DataLoader), query cost limits and depth limits.
+
+## Which one?
+
+| | REST | gRPC | GraphQL |
+|---|---|---|---|
+| Best for | Public APIs, web and mobile clients | **Internal service-to-service** | Clients with many varied screens |
+| Format | JSON (text) | Protobuf (binary) | JSON |
+| Speed | Good | **Best** | Good (depends on resolvers) |
+| HTTP caching / CDN | **Easy** | Hard | Hard |
+| Schema | Optional (OpenAPI) | **Required** | **Required** |
+| Streaming | No (use SSE/WebSockets) | **Yes, both ways** | Subscriptions (usually over WebSockets) |
+
+A very common real setup, and a good interview answer: **REST (or GraphQL) at the edge for clients, gRPC between internal services.**
+
+## Real-time: how does the server push?
+
+HTTP is **request/response**: the client asks, the server answers. But chat messages, live scores, driver locations and notifications need the **server** to speak first. There are four ways to do it. Step through each.
+
+<FlowAnimation
+	client:visible
+	title="Getting updates from the server"
+	width={680}
+	height={240}
+	nodes={[
+		{ id: 'c', label: 'Client', x: 130, y: 120, kind: 'client' },
+		{ id: 's', label: 'Server', x: 550, y: 120, kind: 'server' },
+	]}
+	edges={[['c', 's']]}
+	scenarios={[
+		{ name: 'Short polling', steps: [
+			{ caption: 'Short polling: the client asks every few seconds, "anything new?"', from: 'c', to: 's', label: 'GET /messages?since=…' },
+			{ caption: 'Usually the answer is "no". A wasted request.', from: 's', to: 'c', tone: 'red', label: '[] empty' },
+			{ caption: '3 seconds later, ask again…', from: 'c', to: 's', label: 'GET /messages?since=…' },
+			{ caption: '…still nothing. With a million clients polling every 3 s, that is ~330k requests per second of mostly "no".', from: 's', to: 'c', tone: 'red', label: '[] empty' },
+			{ caption: 'Ask again. A message arrived 2.9 s ago, so the user sees it late.', from: 'c', to: 's', label: 'GET /messages?since=…' },
+			{ caption: 'Simple, works everywhere, but wasteful and laggy. Fine for things that change rarely.', from: 's', to: 'c', tone: 'green', label: '[1 message]' },
+		] },
+		{ name: 'Long polling', steps: [
+			{ caption: 'Long polling: the client asks, and the server HOLDS the request open until there is news (or ~30 s pass).', from: 'c', to: 's', label: 'GET /messages (wait)', badges: { s: { text: 'HOLDING', tone: 'amber' } } },
+			{ caption: 'A message arrives. The server answers immediately.', from: 's', to: 'c', tone: 'green', label: '[1 message]' },
+			{ caption: 'The client instantly opens the next long poll.', from: 'c', to: 's', label: 'GET /messages (wait)', badges: { s: { text: 'HOLDING', tone: 'amber' } } },
+			{ caption: 'Nearly real-time, and plain HTTP. But each update costs a new request, and servers hold many open requests.', from: 's', to: 'c', tone: 'green', label: '[1 message]' },
+		] },
+		{ name: 'SSE', steps: [
+			{ caption: 'Server-Sent Events: the client opens one HTTP request…', from: 'c', to: 's', label: 'GET /stream' },
+			{ caption: '…and the server keeps the response open, writing events into it whenever it wants.', from: 's', to: 'c', tone: 'green', label: 'event: message', badges: { s: { text: 'STREAMING', tone: 'green' } } },
+			{ caption: 'Another event on the same response. No new request.', from: 's', to: 'c', tone: 'green', label: 'event: typing' },
+			{ caption: 'One direction only: server → client. Browser reconnects automatically. Great for feeds, notifications, AI token streaming.', from: 's', to: 'c', tone: 'green', label: 'event: message' },
+		] },
+		{ name: 'WebSocket', steps: [
+			{ caption: 'WebSocket: starts as an HTTP request asking to "upgrade" the connection.', from: 'c', to: 's', label: 'Upgrade: websocket' },
+			{ caption: 'The server agrees. From now on it is a raw two-way pipe, not HTTP.', from: 's', to: 'c', tone: 'violet', label: '101 Switching', badges: { s: { text: 'OPEN', tone: 'violet' } } },
+			{ caption: 'The client can send any time…', from: 'c', to: 's', tone: 'violet', label: 'send: "hi"' },
+			{ caption: '…and so can the server. Tiny frames, very low latency. Used for chat, multiplayer, collaborative editing.', from: 's', to: 'c', tone: 'violet', label: 'msg: "hey!"' },
+		] },
+	]}
+/>
+
+| | Short polling | Long polling | SSE | WebSocket |
+|---|---|---|---|---|
+| Direction | Client asks | Client asks, server waits | **Server → client** | **Both ways** |
+| Latency | Up to the poll interval | Low | Low | **Lowest** |
+| Wasted requests | Many | Few | None | None |
+| Works through proxies / plain HTTP | Yes | Yes | Yes | Usually (needs upgrade support) |
+| Reconnect | n/a | Manual | **Automatic** (built into browsers) | Manual |
+| Good for | Rare changes (build status) | Fallback when others are blocked | **Feeds, notifications, live dashboards, LLM streaming** | **Chat, games, collaborative editing, live location** |
+
+The quick rule: **if only the server sends, use SSE; if both sides send often, use WebSockets.**
+
+### Scaling persistent connections
+
+WebSockets and SSE are **stateful**: each user is connected to **one specific server**. That creates two problems you should raise yourself:
+
+1. **Where is user B connected?** If A (on server 1) messages B (on server 7), server 1 has to find server 7. Common fix: every connection server subscribes to a **pub/sub channel** (Redis pub/sub, Kafka) and a **presence registry** records `user → server`.
+2. **Load balancing and deploys.** Connections last hours, so a new server gets no traffic until clients reconnect, and a deploy drops everyone at once. Drain servers slowly, and have clients **reconnect with jittered backoff** so they don't all return in the same second.
+
+A single well-tuned server can hold **hundreds of thousands** of mostly idle connections, so connection count is usually a memory problem, not a CPU one.
+
+### Webhooks: server-to-server push
+
+When **another company's server** needs to tell yours something (Stripe: "payment succeeded"), it calls a URL you registered: a **webhook**. Expect retries and duplicates, so make your handler **idempotent**, and verify the request's signature.
+
+<Soundbite>
+"Clients talk to us over REST with cursor pagination. Internally, services use gRPC. For live updates, the chat client keeps a WebSocket to a connection gateway; gateways subscribe to a pub/sub channel per user, so a message can reach the right gateway no matter where the sender is connected."
+</Soundbite>
+
+## Designing the API in an interview
+
+Keep it short: **4–6 endpoints** covering the core use cases from your requirements. For each, give the method, path, key inputs and output. Example for a URL shortener:
+
+```text
+POST /v1/urls            { longUrl, customAlias?, expiresAt? }  → 201 { shortCode, shortUrl }
+GET  /{shortCode}                                                → 301/302 redirect to longUrl
+GET  /v1/urls/{shortCode}/stats?from=&to=                        → { clicks, byCountry[] }
+DELETE /v1/urls/{shortCode}                                      → 204
+```
+
+Then mention, in one sentence each: **auth** (API key or user token in a header, never in the URL), **rate limiting**, **pagination** for lists, and **idempotency** for anything that creates or charges.
+
+<FollowUps
+	items={[
+		{ q: "Offset or cursor pagination for an infinite feed?", a: "**Cursor.** Offsets get slow on deep pages (the DB still scans skipped rows) and show duplicates or gaps when new items arrive. A cursor (last seen ID or timestamp) is stable and uses the index." },
+		{ q: "How do you stop a client from creating a duplicate order when it retries a POST?", a: "Require an **idempotency key** header. The server stores the key with the result; a repeat with the same key returns the stored result instead of creating a second order." },
+		{ q: "WebSockets or SSE for live scores?", a: "**SSE**: updates flow one way, it works over plain HTTP, and reconnects automatically. WebSockets only when the client also sends a steady stream (chat, collaborative editing, games)." },
+		{ q: "How do you scale WebSocket servers?", a: "Connections are stateful, so keep a **connection registry** (user → server) in Redis and route messages through **pub/sub** to the right server. Use L4 load balancing or sticky routing, and plan for reconnect storms when a server restarts." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Verbs in REST URLs** (`/getUser`, `/createOrder`).
+- **Offset pagination for feeds**: slow on deep pages and shows duplicates as new items arrive.
+- **WebSockets for everything.** If only the server talks, SSE is simpler and plays well with HTTP infrastructure.
+- **Forgetting that persistent connections are stateful.** Say how a message finds the server the recipient is connected to.
+- **Putting secrets or user IDs you don't trust in query strings**; they end up in logs.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Which HTTP method is NOT idempotent?', options: ['GET', 'PUT', 'DELETE', 'POST'], answer: 3, explain: 'Repeating a POST can create a second resource (or charge twice). That is why payment APIs require an idempotency key on POST.' },
+		{ q: 'A news feed uses ?offset=… pagination. Users report seeing the same post twice while scrolling. Why?', options: ['The cache is stale', 'New posts were added at the top, shifting every later page down', 'The database is replicated', 'HTTP/2 reorders responses'], answer: 1, explain: 'With offsets, inserts move items across page boundaries. Cursor pagination ("items after X") is stable.' },
+		{ q: 'Internal service-to-service calls, high volume, strict contracts. Best fit?', options: ['GraphQL', 'gRPC', 'Short polling', 'SOAP'], answer: 1, explain: 'gRPC gives compact binary messages over HTTP/2, generated clients and a required schema.' },
+		{ q: 'A dashboard shows live metrics. Only the server sends updates. Simplest good choice?', options: ['WebSocket', 'Server-Sent Events', 'Short polling every 100 ms', 'Webhooks'], answer: 1, explain: 'SSE is one-way server → client over plain HTTP, with automatic reconnect built into browsers.' },
+		{ q: 'User A (on gateway 1) sends a chat message to user B (on gateway 7). How does it reach B?', options: ['Gateway 1 broadcasts to all clients', 'A connects directly to B', 'Gateways share a pub/sub channel or presence registry, so gateway 7 receives it and pushes to B', 'B polls gateway 1'], answer: 2, explain: 'Persistent connections are pinned to one server, so you need a routing layer: presence (user → gateway) and pub/sub between gateways.' },
+	]}
+/>
+
+<Takeaways>
+- **REST** for public and client APIs: nouns in URLs, meaningful status codes, versioning, **cursor pagination** for feeds.
+- **gRPC** for internal service calls: binary, fast, strict schema, streaming.
+- **GraphQL** when many client screens need different shapes of data; watch for N+1 and expensive queries.
+- Server push: **SSE** for one-way streams, **WebSockets** for two-way, long polling as a fallback, short polling only for rare changes.
+- Persistent connections are **stateful**: route messages with a presence registry + pub/sub, and reconnect with jittered backoff.
+- **Webhooks** must be verified and handled **idempotently**.
+</Takeaways>

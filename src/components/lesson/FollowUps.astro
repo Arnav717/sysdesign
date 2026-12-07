@@ -1,0 +1,92 @@
+---
+/** "Likely follow-ups": questions an interviewer asks next, each with a short answer to reveal. */
+type Item = { q: string; a: string };
+const { items } = Astro.props as { items: Item[] };
+// Tiny inline formatting: **bold** and `code`.
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fmt = (s: string) =>
+	esc(s)
+		.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+		.replace(/`(.+?)`/g, '<code>$1</code>');
+---
+
+<section class="followups not-content" aria-label="Likely follow-up questions">
+	<div class="fu-head">
+		<span>Likely follow-ups</span>
+		<span class="fu-hint">answer out loud first, then open</span>
+	</div>
+	{items.map((it) => (
+		<details>
+			<summary set:html={fmt(it.q)} />
+			<p set:html={fmt(it.a)} />
+		</details>
+	))}
+</section>
+
+<style>
+	.followups {
+		margin-top: 1.75rem;
+		border: 1px solid var(--sd-line);
+		border-radius: var(--sd-radius);
+		background: var(--sd-panel);
+		overflow: hidden;
+	}
+	.fu-head {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		padding: 0.65rem 1rem;
+		border-bottom: 1px solid var(--sd-line);
+		font-size: 0.8125rem;
+		font-weight: 500;
+		color: var(--sd-white);
+	}
+	.fu-hint {
+		color: var(--sd-faint);
+		font-weight: 400;
+	}
+	details + details {
+		border-top: 1px solid var(--sd-line);
+	}
+	summary {
+		position: relative;
+		padding: 0.75rem 2.5rem 0.75rem 1rem;
+		cursor: pointer;
+		list-style: none;
+		color: var(--sd-text);
+		font-size: 0.9375rem;
+		line-height: 1.5;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary::after {
+		content: '+';
+		position: absolute;
+		right: 1rem;
+		top: 0.7rem;
+		font-family: var(--sl-font-mono);
+		color: var(--sd-faint);
+	}
+	details[open] summary::after {
+		content: '−';
+	}
+	summary:hover {
+		background: var(--sd-panel-2);
+	}
+	details p {
+		margin: 0;
+		padding: 0 1rem 0.9rem;
+		color: var(--sd-dim);
+		font-size: 0.9375rem;
+		line-height: 1.6;
+	}
+	details :global(code) {
+		font-family: var(--sl-font-mono);
+		font-size: 0.85em;
+		color: var(--sd-text);
+	}
+	details :global(strong) {
+		color: var(--sd-white);
+	}
+</style>

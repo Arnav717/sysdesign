@@ -1,0 +1,53 @@
+---
+/** Heading block for one simulator on the Playground page. */
+const { id, module, title, lesson, lessonTitle } = Astro.props as {
+	id: string;
+	module: string;
+	title: string;
+	lesson: string;
+	lessonTitle: string;
+};
+---
+
+<header class="play-item not-content" id={id}>
+	<span class="pi-module">{module}</span>
+	<h2>{title}</h2>
+	<p><slot /></p>
+	<a href={lesson}>Lesson: {lessonTitle} →</a>
+</header>
+
+<style>
+	.play-item {
+		margin-top: 4rem;
+		scroll-margin-top: 5rem;
+	}
+	.pi-module {
+		font-family: var(--sl-font-mono);
+		font-size: 0.6875rem;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--sd-faint);
+	}
+	h2 {
+		margin: 0.35rem 0 0.4rem;
+		font-size: 1.375rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		color: var(--sd-white);
+	}
+	p {
+		margin: 0 0 0.5rem;
+		color: var(--sd-dim);
+		max-width: 46rem;
+	}
+	a {
+		font-size: 0.875rem;
+		color: var(--sd-text);
+		text-decoration: none;
+		border-bottom: 1px solid var(--sd-line-strong);
+	}
+	a:hover {
+		color: var(--sd-white);
+		border-color: var(--sd-dim);
+	}
+</style>

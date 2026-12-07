@@ -18,7 +18,7 @@ function fnv1a(str: string): number {
 }
 const frac = (s: string) => fnv1a(s) / 2 ** 32; // 0..1 position on the ring
 
-const COLORS = ['#8ab4ff', '#7ee2a8', '#f5c26b', '#ff8a8a', '#c4a7ff', '#6ee7f2', '#f7a8d8', '#b5e86b'];
+const COLORS = ['#52a8ff', '#45c46b', '#f5a524', '#ff6166', '#a78bfa', '#2fc3d6', '#f06b9b', '#9bd24a'];
 const KEYS = Array.from({ length: 48 }, (_, k) => `user:${k * 7 + 3}`);
 const R_SERVER = 3;
 const R_KEY = 2.55;
@@ -78,7 +78,7 @@ function ServerBox({ point, main }: { point: Point; main: boolean }) {
 				<meshStandardMaterial color={c} emissive={c} emissiveIntensity={0.35} roughness={0.4} />
 			</mesh>
 			<Html center position={[0, main ? 0.45 : 0.32, 0]} style={{ pointerEvents: 'none' }}>
-				<span style={{ font: '600 11px Inter Variable, sans-serif', color: c, whiteSpace: 'nowrap', opacity: main ? 1 : 0.6 }}>
+				<span style={{ font: '600 11px Geist Variable, sans-serif', color: c, whiteSpace: 'nowrap', opacity: main ? 1 : 0.6 }}>
 					{point.server}
 				</span>
 			</Html>
@@ -171,15 +171,15 @@ export default function HashRing3D() {
 					<pointLight position={[0, 6, 0]} intensity={30} />
 					<mesh rotation={[Math.PI / 2, 0, 0]}>
 						<torusGeometry args={[R_SERVER, 0.012, 8, 160]} />
-						<meshBasicMaterial color="#3a404a" />
+						<meshBasicMaterial color="#3d3d3d" />
 					</mesh>
 					<mesh rotation={[Math.PI / 2, 0, 0]}>
 						<torusGeometry args={[R_KEY, 0.006, 8, 160]} />
-						<meshBasicMaterial color="#23272e" />
+						<meshBasicMaterial color="#262626" />
 					</mesh>
 					{/* 0 / top marker */}
 					<Html center position={xz(0, R_SERVER + 0.5, 0).toArray()} style={{ pointerEvents: 'none' }}>
-						<span style={{ font: '500 10px JetBrains Mono Variable, monospace', color: '#5a606b' }}>0 / 2³²</span>
+						<span style={{ font: '500 10px Geist Mono Variable, monospace', color: '#666666' }}>0 / 2³²</span>
 					</Html>
 					{ring.map((p, idx) => (
 						<ServerBox key={p.server + idx} point={p} main={vnodes === 1 || frac(`${p.server}#0`) === p.pos} />

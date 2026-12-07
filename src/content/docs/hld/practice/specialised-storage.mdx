@@ -1,0 +1,25 @@
+---
+title: 'Practice: Specialised storage'
+description: 'IDs, large files, search, sketches and location questions, checked as you answer.'
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Lessons: [unique IDs](/hld/building-blocks/unique-ids/), [object storage](/hld/building-blocks/object-storage/), [search](/hld/building-blocks/search/), [probabilistic structures](/hld/building-blocks/probabilistic-structures/), [geospatial indexes](/hld/building-blocks/geospatial/).
+
+<Practice
+	client:visible
+	title="Specialised storage · 8 questions"
+	items={[
+		{ type: 'number', q: 'A Snowflake ID has a **12-bit** sequence number per millisecond. How many IDs can one machine generate in one millisecond?', unit: 'IDs', answer: 4096, tolerance: 0, explain: '2¹² = 4,096 per ms, about 4 million per second per machine.' },
+		{ type: 'number', q: 'Short links use **7 characters** of base62 (a–z, A–Z, 0–9). How many distinct codes is that?', unit: 'codes', answer: 3.52e12, tolerance: 0.1, explain: '62⁷ ≈ 3.5 trillion. At 100M new links a month, that lasts thousands of years.' },
+		{ type: 'number', q: 'A Bloom filter for **50 million** usernames at about 1% false positives needs ~10 bits per item. How big is it?', unit: 'MB', answer: 62.5, tolerance: 0.2, explain: '50M × 10 bits = 500M bits ÷ 8 = 62.5 MB. Small enough to keep in memory on every server.' },
+		{ type: 'number', q: 'A **5 GB** video is uploaded in **100 MB** parts. How many parts?', unit: 'parts', answer: 50, tolerance: 0.1, explain: '5,000 MB ÷ 100 MB = 50 parts, uploaded in parallel; a failed part is retried alone.' },
+		{ type: 'choice', q: 'Product data lives in Postgres; search runs on Elasticsearch. How do you keep search up to date?', options: ['The app writes to both in the same request', 'Stream DB changes (CDC or outbox) to an indexer', 'Rebuild the index every night only', 'Query Postgres with LIKE instead'], answer: 1, explain: 'CDC catches every change, including ones the app did not make, with a second or so of delay. Dual writes drift when one side fails.' },
+		{ type: 'choice', q: 'With geohash cells, why do you search the user’s cell **and its 8 neighbours**?', options: ['To get more ads', 'Places just across a cell boundary are close but have a different geohash', 'Geohash is inaccurate', 'To balance load'], answer: 1, explain: 'A nearby place can sit in the next cell. Searching the 3 × 3 block, then filtering by real distance, catches it.' },
+		{ type: 'choice', q: 'Count **unique visitors per article per day** for 10 million articles, ~1% error allowed. Which structure?', options: ['A set of user IDs per article', 'A Bloom filter per article', 'A HyperLogLog per article', 'A count-min sketch'], answer: 2, explain: 'HLL gives distinct counts in ~12 KB each, and daily sketches merge into weekly ones.' },
+		{ type: 'design', q: 'Design **“restaurants near me”** for Swiggy: 300,000 restaurants, results within 5 km, ranked by delivery time.', points: ['Restaurants rarely move: store in Postgres + PostGIS or a geohash-indexed table', 'Search the user’s cell + neighbours at a precision matched to 5 km, then filter by real distance', 'Rank by **ETA** (prep + travel time), rating and open status, not straight-line distance', 'Cache results per cell for popular areas, short TTL', 'Shard or partition by city', 'Delivery partner locations are a separate, in-memory store (Redis GEO / H3) updated every few seconds'] },
+	]}
+/>

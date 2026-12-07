@@ -1,0 +1,201 @@
+---
+title: Replication
+description: Keeping copies of data on several machines. Leader-follower, sync vs async, replication lag and read-your-writes, failover, multi-leader conflicts, and leaderless quorums with a live R/W/N simulator.
+sidebar:
+  order: 5
+minutes: 15
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, Google, Meta, Microsoft, Uber, Netflix, LinkedIn]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import QuorumSim from '../../../../components/viz/QuorumSim.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+**Replication** means keeping the **same data on several machines**. Each copy is a **replica**.
+
+You do it for three reasons:
+
+1. **Availability:** if one machine dies, others still have the data and can keep serving.
+2. **Read scaling:** many replicas can answer reads in parallel.
+3. **Latency:** put a replica near users in each region.
+
+Copying data is easy when it never changes. All the difficulty is in **changes**: how does a write reach every replica, and what do readers see while it's on its way?
+
+There are three main designs.
+
+## 1. Leader-follower (primary-replica)
+
+One replica is the **leader** (primary). **All writes go to the leader.** It sends a stream of changes (its replication log) to the **followers**, which apply them in the same order. Reads can go to any replica.
+
+This is how PostgreSQL, MySQL, MongoDB replica sets and most relational setups work.
+
+<FlowAnimation
+	client:visible
+	title="Leader-follower replication"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'app', label: 'App', x: 90, y: 135, kind: 'server' },
+		{ id: 'leader', label: 'Leader', sub: 'writes', x: 330, y: 135, kind: 'db' },
+		{ id: 'f1', label: 'Follower 1', sub: 'reads', x: 570, y: 60, kind: 'db' },
+		{ id: 'f2', label: 'Follower 2', sub: 'reads', x: 570, y: 210, kind: 'db' },
+	]}
+	edges={[['app', 'leader'], ['leader', 'f1'], ['leader', 'f2'], ['app', 'f1'], ['app', 'f2']]}
+	scenarios={[
+		{ name: 'Async (common)', steps: [
+			{ caption: 'The app sends a write to the leader.', from: 'app', to: 'leader', label: 'UPDATE name' },
+			{ caption: 'The leader saves it and replies OK right away, without waiting for followers.', from: 'leader', to: 'app', tone: 'green', label: 'OK' },
+			{ caption: 'In the background, the change streams to the followers. Usually milliseconds, sometimes seconds under load.', from: 'leader', to: 'f1', tone: 'amber', label: 'change #812' },
+			{ caption: 'Follower 2 is behind (replication lag). If the app reads from it now, it gets the OLD name.', from: 'app', to: 'f2', tone: 'red', label: 'SELECT name', badges: { f2: { text: 'LAGGING', tone: 'red' } } },
+			{ caption: 'And if the leader crashes before the change reached any follower, that confirmed write is LOST when a follower takes over.', from: 'leader', to: 'f2', tone: 'red', label: 'change #812', badges: { leader: { text: 'CRASH', tone: 'red' } } },
+		] },
+		{ name: 'Sync', steps: [
+			{ caption: 'The app sends a write to the leader.', from: 'app', to: 'leader', label: 'UPDATE name' },
+			{ caption: 'The leader sends it to a follower and WAITS for it to confirm.', from: 'leader', to: 'f1', tone: 'amber', label: 'change #812' },
+			{ caption: 'Follower 1 confirms it has the change.', from: 'f1', to: 'leader', tone: 'green', label: 'ack' },
+			{ caption: 'Only now does the app get OK. The data is on two machines, so a leader crash loses nothing. But every write is slower, and if that follower is down, writes stall.', from: 'leader', to: 'app', tone: 'green', label: 'OK' },
+		] },
+	]}
+/>
+
+| | Asynchronous | Synchronous | Semi-synchronous |
+|---|---|---|---|
+| Leader waits for | Nobody | All (or a chosen) follower | **One** follower, the rest async |
+| Write latency | **Lowest** | Highest | Medium |
+| Data loss if leader dies | Recent writes can be lost | None | None (one copy is always current) |
+| A slow follower… | Doesn't matter | Blocks all writes | Another follower can take the sync role |
+| Typical use | Most web apps, read replicas | Rare in pure form | **Common for important data** |
+
+### Replication lag and what users notice
+
+With async replication, followers are slightly behind. That creates bugs users actually see:
+
+- **Read-your-writes:** a user edits their profile, the page reloads from a lagging follower, and the **old** name appears. They think the save failed.
+  Fix: read the user's **own** data from the leader for a short time after they write (say, 10 s), or track the write's log position and only read from a follower that has caught up.
+- **Monotonic reads:** a user refreshes twice and the second read hits a **more** lagged follower, so a new comment disappears. Time goes backwards.
+  Fix: pin each user to one follower (e.g. by hashing their user ID).
+
+Say these out loud when you add read replicas. It shows you know what replication actually costs.
+
+### Failover
+
+When the leader dies, a follower must be **promoted**:
+
+1. **Detect** the failure (usually a missed heartbeat for some seconds).
+2. **Choose** the most up-to-date follower.
+3. **Reconfigure** clients and other followers to use the new leader.
+
+What goes wrong:
+
+- **Lost writes:** with async replication, writes the old leader accepted but never sent are gone.
+- **Split brain:** the old leader wasn't dead, just slow or cut off. Now **two leaders** accept writes and the data diverges. Prevent it with **fencing** (the old leader's writes are rejected once a new leader exists) and by using a consensus system (like etcd or ZooKeeper) to decide who's leader.
+- **Too-eager failover:** a short network blip triggers an unnecessary failover, which is disruptive by itself. Timeouts need tuning.
+
+Managed databases (RDS, Cloud SQL, Aurora) automate this. In an interview, "managed Postgres with a synchronous standby in another zone and automatic failover" is a solid answer.
+
+## 2. Multi-leader
+
+**Several leaders**, usually one per region. Each accepts writes locally and replicates to the others asynchronously.
+
+- **Why:** users in every region get fast writes, and each region keeps working if the link between regions breaks.
+- **The problem:** two leaders can change the **same** data at the same time. Now there's a **conflict**.
+
+Ways to resolve conflicts:
+
+| Strategy | How | Catch |
+|---|---|---|
+| **Last write wins (LWW)** | Keep the write with the latest timestamp | **Silently drops** the other write; clocks on different machines drift |
+| **Avoid conflicts** | Route all writes for one record (say, one user) to the same home region | Not always possible |
+| **Merge** | Combine both: union of cart items, CRDTs (data types designed to merge) | Only works for data that can merge sensibly |
+| **Ask the user / app** | Store both versions, resolve later | More app logic |
+
+Collaborative tools (Google Docs, Figma) and offline-first apps are really multi-leader systems: every device is a leader that syncs later. That's why they use CRDTs or operational transforms.
+
+## 3. Leaderless (Dynamo-style)
+
+No leader at all. The client (or a coordinator node) sends each write to **several replicas at once**, and reads from several at once. Cassandra, DynamoDB (internally), Riak and ScyllaDB work like this.
+
+Three numbers control it:
+
+- **N** = how many replicas hold each piece of data (often 3).
+- **W** = how many must confirm a **write** before it's "OK".
+- **R** = how many must answer a **read**. The reader takes the newest version among the answers.
+
+The key rule: **if R + W > N, every read overlaps with the last successful write in at least one replica**, so it sees the latest value. With N = 3, the classic choice is **W = 2, R = 2**.
+
+Try it. Start with N = 5, W = 2, R = 2 (so R + W = 4, not > 5), write once, then read several times. Then kill replicas and see when writes or reads start failing.
+
+<QuorumSim client:visible />
+
+What to notice:
+
+- With **R + W ≤ N**, some reads hit only replicas the write skipped: **stale reads**.
+- With **R + W > N**, reads are always current, no matter which replicas answer.
+- **W = N** makes writes fail as soon as **one** replica is down. **R = 1, W = 1** is fast and always available, but often stale. The numbers are a dial between **consistency, availability and latency**.
+- **"Sync replicas"** stands in for the background processes that fix stale copies:
+  - **Read repair:** when a read sees an old version on some replica, it writes the newest one back to it.
+  - **Anti-entropy:** a background job compares replicas (using Merkle trees) and copies missing data.
+  - **Hinted handoff:** if a replica is down during a write, another node keeps the write as a "hint" and hands it over when the replica returns.
+
+### Tunable per request
+
+Cassandra lets you choose per query: `ONE`, `QUORUM`, `ALL`, and `LOCAL_QUORUM` (a quorum within your own region). So a "like" can be written with `ONE` (fast, fine if briefly stale) and a payment record with `QUORUM`.
+
+## Which design when?
+
+| | Leader-follower | Multi-leader | Leaderless |
+|---|---|---|---|
+| Writes go to | One leader | Any leader (one per region) | Any W replicas |
+| Write conflicts | None (one writer) | **Yes**, must resolve | Yes (concurrent writes; usually LWW or version vectors) |
+| Failover | Needs promotion | Other leaders keep going | **None needed** |
+| Consistency | Strong on the leader; lag on followers | Eventual | Tunable via R/W |
+| Use for | **Most systems.** Relational DBs | Multi-region writes, offline/collaborative apps | Very high availability and write volume (Cassandra, DynamoDB) |
+
+<Soundbite>
+"The user database is Postgres with one leader and a synchronous standby in another zone for failover, plus two async read replicas. Because replicas lag, a user's own profile reads go to the leader for a few seconds after they edit it. The activity feed lives in Cassandra with replication factor 3, written and read at QUORUM, so R + W > N."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "A user updates their profile, refreshes, and sees the old one. Why, and how do you fix it?", a: "The read went to a **lagging replica**. Give **read-your-own-writes**: route that user's reads to the leader for a short time after they write, or read from a replica only if it has caught up to the user's last write position." },
+		{ q: "The leader dies. What can go wrong during failover?", a: "Writes not yet copied to the new leader are **lost**; two nodes may both think they are leader (**split brain**) unless the old one is fenced; clients may write to the old address. Use synchronous replication to at least one follower if loss is unacceptable." },
+		{ q: "Sync or async replication for payments?", a: "At least **one synchronous follower** (semi-sync) so an acknowledged payment survives the leader dying, with the rest async for read scaling." },
+		{ q: "Why would you choose leaderless replication?", a: "To stay writable when nodes or links fail and to serve low-latency writes in many regions. You pay with **eventual consistency**, quorum tuning, and conflict resolution (last-write-wins or merges)." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Adding read replicas without mentioning lag.** Interviewers will ask "what if the user reads right after writing?"
+- **Thinking replication is a backup.** A bad `DELETE` replicates to every replica in milliseconds. You still need backups and point-in-time recovery.
+- **Ignoring split brain** when describing failover.
+- **Using last-write-wins** for data where losing a write matters (bank balances, inventory).
+- **Getting the quorum rule backwards.** It's R + W **>** N, not ≥.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'A user changes their name, the page reloads, and the old name shows. The DB uses async read replicas. Best fix?', options: ['Make all replication synchronous', 'Read the user\'s own profile from the leader for a short time after they write', 'Add more replicas', 'Use a CDN'], answer: 1, explain: 'This is a read-your-writes problem caused by replication lag. Routing that user\'s own reads to the leader briefly fixes it cheaply.' },
+		{ q: 'With async replication, the leader crashes right after confirming a write. What can happen?', options: ['Nothing; the write is safe', 'The write may be lost if no follower received it before the crash', 'The followers reject all reads', 'Split brain is impossible'], answer: 1, explain: 'Async means the client got OK before any follower had the change. Promotion of a follower loses it.' },
+		{ q: 'N = 3. Which setting guarantees reads see the latest successful write?', options: ['W = 1, R = 1', 'W = 1, R = 2', 'W = 2, R = 2', 'W = 0, R = 3'], answer: 2, explain: 'R + W = 4 > 3, so the read set and write set always share at least one replica.' },
+		{ q: 'With N = 3 and W = 3, one replica goes down. What happens to writes?', options: ['They succeed on 2', 'They fail, because 3 confirmations are required', 'They become faster', 'They switch to R'], answer: 1, explain: 'W = N means every replica must confirm. Losing any one makes writes unavailable. That\'s the availability cost of strict settings.' },
+		{ q: 'Why might two regions in a multi-leader setup end up with different values for the same record?', options: ['Because of indexes', 'Both regions accepted concurrent writes to that record, creating a conflict', 'Because of the CDN', 'Because R + W > N'], answer: 1, explain: 'Multi-leader lets each region write independently, so concurrent changes conflict and must be resolved (LWW, merge, CRDTs, or avoiding conflicts by routing).' },
+	]}
+/>
+
+<Takeaways>
+- Replicate for **availability, read scaling and latency**. The hard part is writes.
+- **Leader-follower** is the default. **Async** is fast but can lose recent writes and causes **lag**; **semi-sync** keeps one up-to-date copy.
+- Lag breaks **read-your-writes** and **monotonic reads**: read own data from the leader, pin users to a replica.
+- **Failover** risks lost writes and **split brain**; use fencing and a consensus system, or a managed DB.
+- **Multi-leader** = fast local writes per region, but **conflicts** (LWW, merge/CRDTs, or avoid by routing).
+- **Leaderless** quorums: **R + W > N** for fresh reads; read repair, anti-entropy and hinted handoff heal replicas.
+- Replication is **not a backup**.
+</Takeaways>

@@ -11,6 +11,8 @@ export const collections = {
 				/** Estimated reading + playing time in minutes. */
 				minutes: z.number().optional(),
 				difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
+				/** How much this matters in interviews: drives the fast path on the roadmap. */
+				priority: z.enum(['must-know', 'good-to-know', 'deep-dive']).optional(),
 				/** Companies known (from public interview reports) to ask this topic. */
 				companies: z.array(z.string()).optional(),
 			}),

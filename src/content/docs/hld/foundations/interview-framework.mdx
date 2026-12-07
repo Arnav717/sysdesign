@@ -3,8 +3,9 @@ title: The HLD interview framework
 description: A 7-step plan for any "Design X" question, with timings, example questions to ask, and a worked example.
 sidebar:
   order: 1
-minutes: 20
+minutes: 15
 difficulty: beginner
+priority: must-know
 companies: [Google, Amazon, Meta, Microsoft, Uber, Flipkart]
 ---
 
@@ -13,6 +14,7 @@ import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
 
 When the interviewer says *"Design Twitter"*, the worst thing you can do is start drawing boxes. The best candidates follow the **same plan every time**. A plan stops you from forgetting important parts, keeps you on time, and shows the interviewer that you work in an organised way.
 
@@ -185,6 +187,15 @@ Use the last few minutes to show ownership:
 | Steps 1–5 | Interviewer may help | You drive, quickly | You drive, quickly, and question the requirements |
 | Deep dives | 1–2, interviewer may suggest them | 2–3, you find them | You pick the ones that matter most for the business |
 | Trade-offs | Knows the options | Picks with clear reasons | Also weighs cost, team effort, migration |
+
+<FollowUps
+	items={[
+		{ q: "The interviewer says “just design it, skip requirements.” What do you do?", a: "Spend 60 seconds anyway, out loud: state the **3 core features** and the **2 numbers** that shape the design (users, read/write ratio) as assumptions, and ask them to correct you. Then move on. Skipping it entirely is how designs miss the point." },
+		{ q: "You are 30 minutes in and haven't reached the deep dives. How do you recover?", a: "Say so and prioritise: “Let me lock the high-level design and go deep on the riskiest part, X.” Pick the **one** piece most likely to break at scale (hot keys, fan-out, consistency of payments) rather than touring every box." },
+		{ q: "How do you decide what to deep-dive on?", a: "Choose the part where the requirements **pull against each other**: e.g. low latency vs strong consistency, or a write spike vs a single DB. Ask the interviewer which area they care about if unsure." },
+		{ q: "What changes between a mid-level and a senior answer?", a: "Seniors **drive** the conversation, name trade-offs before being asked, size things with numbers, and cover failure modes and operations (monitoring, rollout, cost). Mid-level answers can be guided more but must still be correct end to end." },
+	]}
+/>
 
 ## Common mistakes
 

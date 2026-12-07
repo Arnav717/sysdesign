@@ -25,7 +25,7 @@ export default function Quiz({ title = 'Check yourself', questions }: { title?: 
 					const p = picked[k];
 					return (
 						<div key={k}>
-							<div style={{ fontWeight: 600, marginBottom: '0.6rem', color: '#f2f4f7' }}>
+							<div style={{ fontWeight: 600, marginBottom: '0.6rem', color: '#ededed' }}>
 								{k + 1}. {qq.q}
 							</div>
 							<div style={{ display: 'grid', gap: '0.4rem' }}>
@@ -36,10 +36,10 @@ export default function Quiz({ title = 'Check yourself', questions }: { title?: 
 									let bg = 'var(--sd-panel-2)';
 									if (p !== null && isAnswer) {
 										border = 'var(--sd-green)';
-										bg = '#12221a';
+										bg = '#0e2416';
 									} else if (isPicked) {
 										border = 'var(--sd-red)';
-										bg = '#2a1515';
+										bg = '#2a1213';
 									}
 									return (
 										<button

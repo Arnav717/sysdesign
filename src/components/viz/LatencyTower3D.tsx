@@ -33,13 +33,17 @@ function real(ns: number) {
 	return `${ns / 1_000_000} ms`;
 }
 
-const color = (k: number) => new THREE.Color().setHSL(0.38 - (k / (ITEMS.length - 1)) * 0.38, 0.65, 0.62);
+// Gray ramp: faster steps are darker, slower steps lighter. The selected bar is the one spot of color.
+const LOW = new THREE.Color('#3a3a3a');
+const HIGH = new THREE.Color('#d4d4d4');
+const SELECTED = new THREE.Color('#52a8ff');
+const color = (k: number) => LOW.clone().lerp(HIGH, k / (ITEMS.length - 1));
 
 function Bar({ item, k, selected, onSelect }: { item: Item; k: number; selected: boolean; onSelect: () => void }) {
 	const ref = useRef<THREE.Mesh>(null!);
 	const h = 0.35 + Math.log10(item.ns) * 0.55;
 	const x = (k - (ITEMS.length - 1) / 2) * 0.85;
-	const c = color(k);
+	const c = selected ? SELECTED : color(k);
 	const [hover, setHover] = useState(false);
 	useFrame(() => {
 		const m = ref.current;
@@ -57,13 +61,13 @@ function Bar({ item, k, selected, onSelect }: { item: Item; k: number; selected:
 				onPointerOut={() => { setHover(false); document.body.style.cursor = ''; }}
 			>
 				<boxGeometry args={[0.55, h, 0.55]} />
-				<meshStandardMaterial color={c} emissive={c} emissiveIntensity={selected ? 0.8 : hover ? 0.5 : 0.18} roughness={0.5} transparent opacity={selected || hover ? 1 : 0.85} />
+				<meshStandardMaterial color={c} emissive={c} emissiveIntensity={selected ? 0.35 : hover ? 0.3 : 0.12} roughness={0.5} transparent opacity={selected || hover ? 1 : 0.85} />
 			</mesh>
 			<Html center position={[0, h + 0.3, 0]} style={{ pointerEvents: 'none' }}>
-				<span style={{ font: '600 10px JetBrains Mono Variable, monospace', color: selected ? '#fff' : '#b4b9c2', whiteSpace: 'nowrap' }}>{real(item.ns)}</span>
+				<span style={{ font: '600 10px Geist Mono Variable, monospace', color: selected ? '#fff' : '#a1a1a1', whiteSpace: 'nowrap' }}>{real(item.ns)}</span>
 			</Html>
 			<Html center position={[0, -0.25, 0.45]} style={{ pointerEvents: 'none' }}>
-				<span style={{ font: '500 10.5px Inter Variable, sans-serif', color: selected ? '#fff' : '#8b919c', whiteSpace: 'nowrap' }}>{item.short}</span>
+				<span style={{ font: '500 10.5px Geist Variable, sans-serif', color: selected ? '#fff' : '#8f8f8f', whiteSpace: 'nowrap' }}>{item.short}</span>
 			</Html>
 		</group>
 	);
@@ -83,7 +87,7 @@ export default function LatencyTower3D() {
 					<ambientLight intensity={0.6} />
 					<directionalLight position={[4, 8, 5]} intensity={1.6} />
 					<group position={[0, -1.6, 0]}>
-						<gridHelper args={[9, 18, '#23272e', '#16191e']} />
+						<gridHelper args={[9, 18, '#262626', '#1a1a1a']} />
 						{ITEMS.map((item, k) => (
 							<Bar key={item.short} item={item} k={k} selected={k === sel} onSelect={() => setSel(k)} />
 						))}

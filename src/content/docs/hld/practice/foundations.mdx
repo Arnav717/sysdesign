@@ -1,0 +1,25 @@
+---
+title: 'Practice: Foundations'
+description: 'Estimation drills and framework questions for the HLD round, checked as you answer.'
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Work through these with a notepad. Number questions accept answers like `1.2k`, `3M` or `40`; anything within about 25% counts as right, because interviews test the order of magnitude. Design questions have no single answer: write yours, then tick off the points you covered. Lessons: [interview framework](/hld/foundations/interview-framework/), [estimation](/hld/foundations/estimation/).
+
+<Practice
+	client:visible
+	title="Foundations · 8 questions"
+	items={[
+		{ type: 'number', q: 'A Twitter-like app has **50 million daily active users**. Each posts **2 tweets a day**. What is the average write rate?', unit: 'writes per second', answer: 1157, hint: 'A day is about 100,000 seconds.', explain: '100M tweets ÷ 86,400 s ≈ 1,160/s. With the 100,000-second shortcut you get 1,000/s, close enough.' },
+		{ type: 'number', q: 'Same app: each user views **200 tweets a day**. Average read rate?', unit: 'reads per second', answer: 115740, explain: '50M × 200 = 10B reads/day ÷ ~100,000 s ≈ 100K/s. Reads outnumber writes 100:1, which tells you to optimise reads (caching, precomputed timelines).' },
+		{ type: 'number', q: 'Each tweet stores about **300 bytes** of text and metadata. How much new storage per year for 100M tweets a day?', unit: 'TB', answer: 11, explain: '100M × 300 B = 30 GB/day × 365 ≈ 11 TB/year, before replication. Small: text is cheap, media is what costs.' },
+		{ type: 'number', q: 'A photo app stores **1 million photos a day** at **2 MB** each, kept **5 years** with **3 copies**. Total storage?', unit: 'PB', answer: 11, hint: '1M × 2 MB = 2 TB a day.', explain: '2 TB/day × 365 × 5 × 3 ≈ 11,000 TB ≈ 11 PB. This is why media goes to object storage, not a database.' },
+		{ type: 'number', q: 'You need to serve **120,000 requests per second** at peak. One app server handles **5,000 req/s**, and you run servers at **50%** to leave headroom. How many servers?', unit: 'servers', answer: 48, tolerance: 0.15, explain: '120,000 ÷ (5,000 × 0.5) = 48. Then add a few for a zone failure.' },
+		{ type: 'choice', q: 'The interviewer says “Design WhatsApp.” What do you do **first**?', options: ['Draw clients, servers and a database', 'Pick Cassandra for messages', 'Agree on the core features and the scale with the interviewer', 'Estimate storage'], answer: 2, explain: 'Requirements first: which features (1:1 chat, groups, receipts?) and which numbers matter. Everything else depends on them.' },
+		{ type: 'choice', q: 'Which of these is a **non-functional** requirement?', options: ['Users can send a message to a group', 'Messages are delivered in under 1 second at p99', 'Users can see read receipts', 'Users can block another user'], answer: 1, explain: 'Non-functional requirements describe qualities (latency, availability, consistency, scale), not features.' },
+		{ type: 'design', q: 'You are asked to **design Pastebin** (paste text, get a link, anyone with the link can read it). Write the requirements you would agree on in the first 5 minutes.', points: ['Core features: create a paste, read by link, optional expiry', 'Out of scope stated explicitly (accounts, editing, search)', 'Scale numbers asked or assumed: pastes per day, read:write ratio (read-heavy)', 'Size limit per paste (e.g. 1 MB) so storage can be estimated', 'Non-functional: high availability for reads, low latency, links must be unguessable', 'Retention: how long pastes are kept by default'] },
+	]}
+/>

@@ -3,9 +3,14 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import react from '@astrojs/react';
 import starlightSidebarTopics from 'starlight-sidebar-topics';
+import { hldSidebar } from './src/data/hld-modules.mjs';
 
 export default defineConfig({
 	site: 'https://sysdesign.vontrix.dev',
+	// Instant page changes: on hover, the next page is prerendered in the background
+	// (Speculation Rules in Chromium; plain prefetch elsewhere).
+	prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
+	experimental: { clientPrerender: true },
 	integrations: [
 		react(),
 		starlight({
@@ -15,23 +20,35 @@ export default defineConfig({
 			favicon: '/favicon.svg',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Arnav717/sysdesign' }],
 			customCss: [
-				'@fontsource-variable/inter',
-				'@fontsource-variable/jetbrains-mono',
+				'@fontsource-variable/geist',
+				'@fontsource-variable/geist-mono',
 				'./src/styles/theme.css',
 			],
 			components: {
 				ThemeProvider: './src/components/overrides/ThemeProvider.astro',
 				ThemeSelect: './src/components/overrides/Empty.astro',
 				PageTitle: './src/components/overrides/PageTitle.astro',
+				Header: './src/components/overrides/Header.astro',
+				Hero: './src/components/overrides/Hero.astro',
+				Pagination: './src/components/overrides/Pagination.astro',
 			},
 			expressiveCode: {
 				themes: ['github-dark-default'],
 				styleOverrides: {
 					borderRadius: '8px',
 					borderColor: 'var(--sd-line)',
-					codeFontFamily: "'JetBrains Mono Variable', ui-monospace, monospace",
+					codeFontFamily: "'Geist Mono Variable', ui-monospace, monospace",
 					codeFontSize: '0.85rem',
-					frames: { shadowColor: 'transparent' },
+					codeBackground: '#111111',
+					frames: {
+						shadowColor: 'transparent',
+						editorTabBarBackground: '#0a0a0a',
+						editorActiveTabBackground: '#111111',
+						editorActiveTabIndicatorTopColor: 'transparent',
+						editorActiveTabIndicatorBottomColor: '#ededed',
+						terminalTitlebarBackground: '#0a0a0a',
+						terminalBackground: '#111111',
+					},
 				},
 			},
 			lastUpdated: false,
@@ -42,30 +59,26 @@ export default defineConfig({
 						{
 							label: 'Start here',
 							link: '/start/introduction/',
-							icon: 'open-book',
 							items: [{ label: 'Start here', items: [{ autogenerate: { directory: 'start' } }] }],
 						},
 						{
 							label: 'High-Level Design',
 							link: '/hld/',
-							icon: 'puzzle',
 							items: [
 								{ label: 'Overview', link: '/hld/' },
-								{ label: 'Foundations', items: [{ autogenerate: { directory: 'hld/foundations' } }] },
-								{ label: 'Building blocks', items: [{ autogenerate: { directory: 'hld/building-blocks' } }] },
+								...hldSidebar(),
 							],
 						},
 						{
 							label: 'Low-Level Design',
 							link: '/lld/',
-							icon: 'seti:java',
 							items: [
 								{ label: 'Overview', link: '/lld/' },
 								{ label: 'Foundations', items: [{ autogenerate: { directory: 'lld/foundations' } }] },
 							],
 						},
 					],
-					{ exclude: ['/'] },
+					{ exclude: ['/', '/playground/'] },
 				),
 			],
 		}),

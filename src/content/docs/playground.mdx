@@ -1,0 +1,89 @@
+---
+title: Playground
+description: Every simulator in one place. Break a cache, kill replicas, flood a rate limiter, spin a hash ring, move around a map, then read the lesson behind it.
+template: splash
+---
+
+import LatencyTower3D from '../../components/viz/LatencyTower3D.tsx';
+import EstimationCalc from '../../components/viz/EstimationCalc.tsx';
+import LoadBalancerSim from '../../components/viz/LoadBalancerSim.tsx';
+import CacheSim from '../../components/viz/CacheSim.tsx';
+import QuorumSim from '../../components/viz/QuorumSim.tsx';
+import HashRing3D from '../../components/viz/HashRing3D.tsx';
+import RateLimiterSim from '../../components/viz/RateLimiterSim.tsx';
+import SnowflakeViz from '../../components/viz/SnowflakeViz.tsx';
+import InvertedIndexViz from '../../components/viz/InvertedIndexViz.tsx';
+import BloomFilterViz from '../../components/viz/BloomFilterViz.tsx';
+import GeoIndexViz from '../../components/viz/GeoIndexViz.tsx';
+import PlayItem from '../../components/home/PlayItem.astro';
+
+Every interactive model from the course on one page. Each one changes a single thing at a time so you can see cause and effect. Open the lesson link for the explanation and what to say in an interview.
+
+<nav class="play-index not-content" aria-label="Simulators">
+	<a href="#latency">Latency tower</a>
+	<a href="#estimation">Estimation</a>
+	<a href="#load-balancer">Load balancer</a>
+	<a href="#eviction">Cache eviction</a>
+	<a href="#quorum">Quorums</a>
+	<a href="#hash-ring">Hash ring</a>
+	<a href="#rate-limiter">Rate limiter</a>
+	<a href="#snowflake">Snowflake IDs</a>
+	<a href="#inverted-index">Inverted index</a>
+	<a href="#bloom">Bloom filter</a>
+	<a href="#geo">Geo index</a>
+</nav>
+
+<PlayItem id="latency" module="Traffic and caching" title="How slow is slow? The latency tower" lesson="/hld/building-blocks/caching/" lessonTitle="Caching: patterns and placement">
+	Click a bar to compare memory, SSD, network and database latency on a log scale. Explains why caches exist.
+</PlayItem>
+<LatencyTower3D client:only="react" />
+
+<PlayItem id="estimation" module="Foundations" title="Back-of-envelope calculator" lesson="/hld/foundations/estimation/" lessonTitle="Back-of-envelope estimation">
+	Change users, actions and sizes and watch QPS, storage and bandwidth update.
+</PlayItem>
+<EstimationCalc client:visible />
+
+<PlayItem id="load-balancer" module="Traffic and caching" title="Round robin vs least connections" lesson="/hld/building-blocks/load-balancing/" lessonTitle="Load balancing">
+	Make server C slow and watch which algorithm keeps the queue short.
+</PlayItem>
+<LoadBalancerSim client:visible />
+
+<PlayItem id="eviction" module="Traffic and caching" title="LRU vs LFU vs FIFO" lesson="/hld/building-blocks/cache-eviction-and-invalidation/" lessonTitle="Cache eviction, invalidation and failures">
+	Send the same requests to three caches. Try the hot-key and scan presets.
+</PlayItem>
+<CacheSim client:visible />
+
+<PlayItem id="quorum" module="Databases and scaling data" title="Quorum reads and writes" lesson="/hld/building-blocks/replication/" lessonTitle="Replication">
+	Set W and R, kill replicas, and see when stale reads appear.
+</PlayItem>
+<QuorumSim client:visible />
+
+<PlayItem id="hash-ring" module="Databases and scaling data" title="Consistent hashing ring in 3D" lesson="/hld/building-blocks/consistent-hashing/" lessonTitle="Consistent hashing">
+	Add and remove servers and count how many keys move.
+</PlayItem>
+<HashRing3D client:only="react" />
+
+<PlayItem id="rate-limiter" module="Async and reliability" title="Four rate limiters, same traffic" lesson="/hld/building-blocks/rate-limiting/" lessonTitle="Rate limiting">
+	Fixed window, sliding log, sliding counter and token bucket side by side. Try the window-edge burst.
+</PlayItem>
+<RateLimiterSim client:visible />
+
+<PlayItem id="snowflake" module="Specialised storage" title="Snowflake IDs, bit by bit" lesson="/hld/building-blocks/unique-ids/" lessonTitle="Unique IDs at scale">
+	Generate IDs and see the timestamp, machine and sequence bits.
+</PlayItem>
+<SnowflakeViz client:visible />
+
+<PlayItem id="inverted-index" module="Specialised storage" title="Build an inverted index" lesson="/hld/building-blocks/search/" lessonTitle="Search and inverted indexes">
+	Type a query and watch which documents each word points to.
+</PlayItem>
+<InvertedIndexViz client:visible />
+
+<PlayItem id="bloom" module="Specialised storage" title="Bloom filter" lesson="/hld/building-blocks/probabilistic-structures/" lessonTitle="Bloom filters, HyperLogLog and count-min sketch">
+	Add names, then check names you never added until a false positive shows up.
+</PlayItem>
+<BloomFilterViz client:visible />
+
+<PlayItem id="geo" module="Specialised storage" title="Geohash grid vs quadtree" lesson="/hld/building-blocks/geospatial/" lessonTitle="Geospatial indexes">
+	Click the map to move. Change the grid precision and compare with adaptive cells.
+</PlayItem>
+<GeoIndexViz client:visible />

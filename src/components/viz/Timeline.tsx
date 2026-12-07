@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 export type Phase = { name: string; minutes: number; goal: string; do: string[]; avoid?: string };
 
-const TONES = ['#8ab4ff', '#7ee2a8', '#f5c26b', '#c4a7ff', '#6ee7f2', '#ff8a8a', '#f7a8d8'];
+const TONES = ['#52a8ff', '#45c46b', '#f5a524', '#a78bfa', '#2fc3d6', '#ff6166', '#f06b9b'];
 
 /** A clickable horizontal timeline. Width of each block = its minutes. */
 export default function Timeline({ title, phases }: { title: string; phases: Phase[] }) {
@@ -34,7 +34,7 @@ export default function Timeline({ title, phases }: { title: string; phases: Pha
 								borderRadius: 6,
 								border: `1px solid ${k === sel ? TONES[k % TONES.length] : 'var(--sd-line)'}`,
 								background: k === sel ? `${TONES[k % TONES.length]}22` : 'var(--sd-panel-2)',
-								color: k === sel ? '#f2f4f7' : 'var(--sd-dim)',
+								color: k === sel ? '#ededed' : 'var(--sd-dim)',
 								fontSize: 12,
 								overflow: 'hidden',
 								textOverflow: 'ellipsis',

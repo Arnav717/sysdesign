@@ -1,0 +1,342 @@
+---
+import { getCollection } from 'astro:content';
+import { HLD_MODULES, HLD_COMING } from '../../data/hld-modules.mjs';
+
+/** Every HLD module and lesson with level, priority and time; filter to the fast path; shows your progress. */
+const docs = new Map((await getCollection('docs')).map((e) => [e.id, e]));
+const PRIORITY: Record<string, string> = { 'must-know': 'Must know', 'good-to-know': 'Good to know', 'deep-dive': 'Deep dive' };
+const LEVEL: Record<string, string> = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
+
+const modules = HLD_MODULES.map((m, i) => {
+	const lessons = m.lessons
+		.map((id) => docs.get(id))
+		.filter((e): e is NonNullable<typeof e> => Boolean(e))
+		.map((e) => ({
+			href: `/${e.id}/`,
+			title: e.data.title,
+			description: e.data.description ?? '',
+			minutes: e.data.minutes ?? 0,
+			level: e.data.difficulty,
+			priority: e.data.priority ?? 'good-to-know',
+		}));
+	const practice = m.practice && docs.get(m.practice) ? `/${m.practice}/` : undefined;
+	return { ...m, n: String(i + 1).padStart(2, '0'), lessons, practice, minutes: lessons.reduce((s, l) => s + l.minutes, 0) };
+});
+const all = modules.flatMap((m) => m.lessons);
+const total = all.length;
+const hours = Math.round(all.reduce((s, l) => s + l.minutes, 0) / 6) / 10;
+const mustHours = Math.round(all.filter((l) => l.priority === 'must-know').reduce((s, l) => s + l.minutes, 0) / 6) / 10;
+---
+
+<div class="roadmap not-content" data-roadmap data-filter="all">
+	<div class="rm-bar">
+		<div class="rm-filter" role="group" aria-label="Show">
+			<button type="button" data-f="all" aria-pressed="true">All lessons · {hours} h</button>
+			<button type="button" data-f="must-know" aria-pressed="false">Interview soon: must-know only · {mustHours} h</button>
+		</div>
+		<div class="rm-progress" data-overall hidden>
+			<div class="rm-track"><div class="rm-fill" data-fill></div></div>
+			<span data-overall-text></span>
+		</div>
+	</div>
+
+	{modules.map((m) => (
+		<section class="rm-module" data-module>
+			<header>
+				<span class="rm-n">{m.n}</span>
+				<div>
+					<h3>{m.label}</h3>
+					<p>{m.blurb}</p>
+				</div>
+				<span class="rm-meta"><span data-count>{m.lessons.length} lessons</span> · {m.minutes} min</span>
+			</header>
+			<ol>
+				{m.lessons.map((l) => (
+					<li data-priority={l.priority}>
+						<a href={l.href} data-lesson>
+							<span class="rm-check" aria-hidden="true"></span>
+							<span class="rm-title">
+								<span>{l.title}</span>
+								<span class="rm-desc">{l.description}</span>
+							</span>
+							<span class={`rm-prio ${l.priority}`}>{PRIORITY[l.priority]}</span>
+							<span class="rm-level">{l.level ? LEVEL[l.level] : ''}</span>
+							<span class="rm-min">{l.minutes} min</span>
+						</a>
+					</li>
+				))}
+				{m.practice && (
+					<li class="rm-practice" data-priority="must-know">
+						<a href={m.practice} data-lesson>
+							<span class="rm-check" aria-hidden="true"></span>
+							<span class="rm-title"><span>Practice: {m.label}</span><span class="rm-desc">Estimates, choices and design questions, checked as you go.</span></span>
+							<span class="rm-prio must-know">Practice</span>
+							<span class="rm-level"></span>
+							<span class="rm-min"></span>
+						</a>
+					</li>
+				)}
+			</ol>
+		</section>
+	))}
+
+	<section class="rm-coming">
+		<h3>Coming next</h3>
+		<ul>
+			{HLD_COMING.map((c) => (
+				<li>
+					<strong>{c.label}</strong>
+					<span>{c.items}</span>
+				</li>
+			))}
+		</ul>
+	</section>
+	<p class="rm-foot">{total} lessons so far. Progress is saved in this browser only.</p>
+</div>
+
+<script>
+	import { load } from '../../lib/progress';
+
+	const root = document.querySelector<HTMLElement>('[data-roadmap]');
+	if (root) {
+		const paint = () => {
+			const { done } = load();
+			const links = [...root.querySelectorAll<HTMLAnchorElement>('a[data-lesson]')];
+			let n = 0;
+			for (const a of links) {
+				const d = Boolean(done[new URL(a.href).pathname]);
+				a.toggleAttribute('data-done', d);
+				if (d) n++;
+			}
+			root.querySelectorAll<HTMLElement>('[data-module]').forEach((m) => {
+				const ls = [...m.querySelectorAll('a[data-lesson]')];
+				const k = ls.filter((a) => a.hasAttribute('data-done')).length;
+				const c = m.querySelector('[data-count]');
+				if (c && k) c.textContent = `${k}/${ls.length} done`;
+			});
+			const bar = root.querySelector<HTMLElement>('[data-overall]');
+			if (bar && n > 0) {
+				bar.hidden = false;
+				root.querySelector<HTMLElement>('[data-fill]')!.style.width = `${(n / links.length) * 100}%`;
+				root.querySelector('[data-overall-text]')!.textContent = `${n} of ${links.length} done`;
+			}
+		};
+		paint();
+		window.addEventListener('sd-progress', paint);
+		root.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) =>
+			b.addEventListener('click', () => {
+				root.dataset.filter = b.dataset.f;
+				root.querySelectorAll('[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+			}),
+		);
+	}
+</script>
+
+<style>
+	.roadmap {
+		margin-top: 1.5rem;
+	}
+	.rm-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem 1.5rem;
+		margin-bottom: 1.5rem;
+	}
+	.rm-filter {
+		display: inline-flex;
+		padding: 3px;
+		border: 1px solid var(--sd-line);
+		border-radius: 8px;
+		background: var(--sd-panel);
+	}
+	.rm-filter button {
+		font: inherit;
+		font-size: 0.8125rem;
+		color: var(--sd-dim);
+		background: transparent;
+		border: 0;
+		border-radius: 5px;
+		padding: 0.35rem 0.75rem;
+		cursor: pointer;
+	}
+	.rm-filter button[aria-pressed='true'] {
+		color: var(--sd-white);
+		background: var(--sd-hover);
+	}
+	.rm-progress {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		font-size: 0.8125rem;
+		color: var(--sd-dim);
+	}
+	.rm-progress[hidden] {
+		display: none;
+	}
+	.rm-track {
+		width: 8rem;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--sd-line-strong);
+		overflow: hidden;
+	}
+	.rm-fill {
+		height: 100%;
+		width: 0;
+		background: var(--sd-green);
+	}
+	.rm-module {
+		border: 1px solid var(--sd-line);
+		border-radius: var(--sd-radius);
+		background: var(--sd-panel);
+		margin-bottom: 1rem;
+		overflow: hidden;
+	}
+	.rm-module header {
+		display: grid;
+		grid-template-columns: auto 1fr auto;
+		gap: 1rem;
+		align-items: start;
+		padding: 1rem 1.1rem;
+		border-bottom: 1px solid var(--sd-line);
+	}
+	.rm-n {
+		font-family: var(--sl-font-mono);
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+		padding-top: 0.15rem;
+	}
+	.rm-module h3 {
+		margin: 0;
+		font-size: 1rem;
+		font-weight: 600;
+		color: var(--sd-white);
+	}
+	.rm-module header p {
+		margin: 0.2rem 0 0;
+		font-size: 0.875rem;
+		color: var(--sd-dim);
+	}
+	.rm-meta {
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+		white-space: nowrap;
+		padding-top: 0.15rem;
+	}
+	.rm-module ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.rm-module li + li {
+		border-top: 1px solid var(--sd-line);
+	}
+	.rm-module a {
+		display: grid;
+		grid-template-columns: 14px 1fr 6.5rem 6rem 3.5rem;
+		gap: 1rem;
+		align-items: center;
+		padding: 0.7rem 1.1rem;
+		text-decoration: none;
+		color: var(--sd-text);
+		transition: background-color 0.12s var(--sd-ease);
+	}
+	.rm-module a:hover {
+		background: var(--sd-panel-2);
+	}
+	.rm-title {
+		display: grid;
+		gap: 0.1rem;
+		min-width: 0;
+		font-size: 0.9375rem;
+		color: var(--sd-white);
+	}
+	.rm-desc {
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.rm-prio,
+	.rm-level,
+	.rm-min {
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+	}
+	.rm-prio.must-know {
+		color: var(--sd-text);
+	}
+	.rm-min {
+		text-align: right;
+		font-family: var(--sl-font-mono);
+		font-size: 0.75rem;
+	}
+	.rm-check {
+		width: 14px;
+		height: 14px;
+		border-radius: 50%;
+		border: 1.5px solid var(--sd-line-strong);
+	}
+	a[data-done] .rm-check {
+		border-color: var(--sd-green);
+		background: var(--sd-green)
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.5L12 5.5' fill='none' stroke='%230a0a0a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+			center / 100% no-repeat;
+	}
+	.rm-practice .rm-title > span:first-child {
+		color: var(--sd-text);
+	}
+	[data-filter='must-know'] li:not([data-priority='must-know']) {
+		display: none;
+	}
+	.rm-coming {
+		margin-top: 2rem;
+	}
+	.rm-coming h3 {
+		font-size: 1rem;
+		color: var(--sd-white);
+		margin: 0 0 0.75rem;
+	}
+	.rm-coming ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--sd-line);
+	}
+	.rm-coming li {
+		display: grid;
+		grid-template-columns: 11rem 1fr;
+		gap: 1rem;
+		padding: 0.65rem 0;
+		border-bottom: 1px solid var(--sd-line);
+		font-size: 0.875rem;
+	}
+	.rm-coming strong {
+		color: var(--sd-text);
+		font-weight: 500;
+	}
+	.rm-coming span {
+		color: var(--sd-faint);
+	}
+	.rm-foot {
+		margin-top: 1rem;
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+	}
+	@media (max-width: 50rem) {
+		.rm-module a {
+			grid-template-columns: 14px 1fr 3.5rem;
+		}
+		.rm-prio,
+		.rm-level {
+			display: none;
+		}
+		.rm-coming li {
+			grid-template-columns: 1fr;
+			gap: 0.2rem;
+		}
+	}
+</style>

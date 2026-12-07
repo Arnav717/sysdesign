@@ -1,0 +1,176 @@
+---
+title: Load balancing
+description: How traffic is spread across many servers. L4 vs L7, algorithms (round robin, least connections, hashing), health checks, sticky sessions, and a live simulator with a slow server.
+sidebar:
+  order: 1
+minutes: 14
+difficulty: beginner
+priority: must-know
+companies: [Amazon, Google, Microsoft, Meta, Uber, Flipkart, Swiggy]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import LoadBalancerSim from '../../../../components/viz/LoadBalancerSim.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+One server can only handle so much. When traffic grows, you add more servers, and you need something in front of them that decides **which server gets each request**. That's a **load balancer**.
+
+Think of the person at a restaurant door who seats guests. Without them, everyone crowds the first table they see. With them, guests are spread across all the tables, and if a table is broken, nobody gets seated there.
+
+A load balancer gives you three things:
+
+1. **Scale:** add servers to handle more traffic (horizontal scaling).
+2. **Availability:** if a server dies, traffic goes to the others.
+3. **One front door:** clients know one address; you can add, remove and upgrade servers behind it freely.
+
+## Where load balancers sit
+
+Load balancers appear at several layers of a real system:
+
+<FlowAnimation
+	client:visible
+	title="Layers of load balancing"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 'u', label: 'Users', x: 70, y: 130, kind: 'client' },
+		{ id: 'dns', label: 'GeoDNS', x: 200, y: 130, kind: 'plain', w: 100 },
+		{ id: 'lb', label: 'Load balancer', sub: 'region', x: 350, y: 130, kind: 'lb' },
+		{ id: 'a1', label: 'API server', x: 520, y: 50, kind: 'server' },
+		{ id: 'a2', label: 'API server', x: 520, y: 130, kind: 'server' },
+		{ id: 'a3', label: 'API server', x: 520, y: 210, kind: 'server' },
+	]}
+	edges={[['u', 'dns'], ['dns', 'lb'], ['lb', 'a1'], ['lb', 'a2'], ['lb', 'a3']]}
+	steps={[
+		{ caption: 'DNS picks a region: users in India get the Mumbai load balancer, users in Europe get Frankfurt.', from: 'u', to: 'dns', label: 'api.example.com?' },
+		{ caption: 'The request reaches that region\'s load balancer.', from: 'dns', to: 'lb', label: 'GET /feed' },
+		{ caption: 'The load balancer picks one healthy API server.', from: 'lb', to: 'a2', label: 'GET /feed' },
+		{ caption: 'Inside the backend, the same idea repeats: API servers call other services and databases through their own load balancers or client-side balancing.', from: 'a2', to: 'a2', label: 'calls more services' },
+	]}
+/>
+
+## L4 vs L7
+
+Load balancers differ in **how much of the request they look at**. The names come from the layers of the network model.
+
+| | Layer 4 (transport) | Layer 7 (application) |
+|---|---|---|
+| Looks at | IP addresses and ports only | The full HTTP request: path, headers, cookies |
+| Can route `/api/*` and `/images/*` to different servers? | No | **Yes** |
+| TLS | Passes encrypted bytes through | Usually **terminates** TLS (decrypts) |
+| Speed | Faster, very cheap per request | A bit more work per request |
+| Extra features | Few | Retries, rate limiting, auth, compression, caching, A/B routing |
+| Examples | AWS NLB, Maglev, LVS | **Nginx, Envoy, HAProxy, AWS ALB**, API gateways |
+
+In interviews, an **L7 load balancer** (or API gateway) in front of your services is the normal answer. Mention L4 when you need raw speed or non-HTTP traffic (like game servers or database connections).
+
+## Algorithms: who gets the next request?
+
+| Algorithm | How it picks | Good | Bad |
+|---|---|---|---|
+| **Round robin** | Next server in order: A, B, C, A, B, C… | Simple, fair when servers and requests are equal | Ignores how busy a server is |
+| **Weighted round robin** | Like round robin, but bigger servers get more turns | Mixed server sizes | Weights are static |
+| **Random** | Any server at random | No shared state needed | Same weakness as round robin |
+| **Least connections** | Server with the fewest open requests | **Adapts to slow servers and uneven requests** | Needs to track connection counts |
+| **Least response time** | Fastest recent responses + fewest connections | Adapts even better | More tracking |
+| **Power of two choices** | Pick 2 servers at random, send to the less busy one | Nearly as good as least connections, scales to many balancers | Slightly random |
+| **Hash (IP, user ID, URL)** | `hash(key) % N`, or consistent hashing | **Same key always goes to the same server** (good for caches, sessions) | Uneven if some keys are hot; reshuffles if N changes |
+
+### Try it: one slow server
+
+All three balancers below get **exactly the same requests**. Server C has a problem (a noisy neighbour, a long GC pause, a bad disk), so it takes 3× longer per request. Press Play.
+
+<LoadBalancerSim client:visible />
+
+What to notice:
+
+- **Round robin** keeps sending C its full third of the traffic. C's queue grows without limit, and every request unlucky enough to land there waits longer and longer. The **average** looks okay-ish for a while, then keeps climbing.
+- **Random** does the same thing, just less evenly.
+- **Least connections** notices C is backed up and sends it less. Response time stays flat.
+- Turn the slow server **off**: all three behave the same. Algorithms only matter when servers or requests are **uneven**, which in real life is always.
+- Turn traffic to **high** with C slow: even least connections falls behind, because total capacity is now below demand. No algorithm fixes **not enough servers**. That's a job for autoscaling.
+
+## Health checks
+
+A load balancer must stop sending traffic to broken servers. It finds them two ways:
+
+- **Active health checks:** every few seconds, call `GET /health` on each server. After, say, 3 failures in a row, take it out. After 2 successes, put it back.
+- **Passive health checks:** watch real traffic. If a server returns lots of `5xx` errors or timeouts, eject it for a while (this is sometimes called **outlier detection**).
+
+A good `/health` endpoint checks that the server can actually do its job (can it reach its database?), but stays cheap, and should not fail just because a **shared** dependency is down. Otherwise one database blip makes every server "unhealthy" at once and the load balancer has nothing left to send to.
+
+## Sticky sessions (and why to avoid them)
+
+**Sticky sessions** send the same user to the same server every time (by cookie or IP hash), usually because the server keeps the user's session **in its memory**.
+
+Problems:
+
+- Load becomes uneven (one server gets the heavy users).
+- If that server dies, those users lose their sessions.
+- Scaling down or deploying is painful.
+
+The better design is **stateless servers**: keep session data in a shared store (Redis) or in a signed token (JWT) sent with each request. Then any server can handle any request, and the load balancer is free to balance.
+
+Stickiness is still fine, even useful, when it's for **performance** rather than correctness, like routing a user to the server that already has their data in a local cache.
+
+## The load balancer must not be the single point of failure
+
+If everything goes through one load balancer and it dies, the whole site is down. Real setups avoid that:
+
+- **Active-passive pair:** two load balancers share a virtual IP. If the active one dies, the standby takes over the IP within seconds.
+- **Active-active:** several load balancers behind DNS (multiple A records) or **anycast** (the same IP announced from many locations; the network routes users to the nearest).
+- **Managed load balancers** (AWS ALB/NLB, Google Cloud LB) already do this for you. In an interview, saying "a managed L7 load balancer, which is itself replicated across zones" is enough.
+
+## Autoscaling
+
+Load balancing spreads traffic over the servers you have. **Autoscaling** changes how many you have:
+
+- Watch a metric: CPU, requests per server, queue length, p99 latency.
+- Add servers when it's above a target (e.g. CPU > 60%); remove them when it's well below.
+- New servers take time to boot and warm up, so **scale early**, and for known spikes (a sale at 12:00) **scale ahead of time**.
+
+<Soundbite>
+"Traffic hits a managed L7 load balancer, replicated across availability zones, that terminates TLS. Behind it, the API servers are stateless (sessions live in Redis), so any server can take any request. I'd use least-connections so one slow instance doesn't build a queue, active health checks to eject bad instances, and autoscaling on CPU and p99 latency."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "What if the load balancer itself fails?", a: "Run LBs in an **active-passive pair** sharing a floating IP (or active-active behind DNS/anycast). Managed cloud LBs are already replicated across zones." },
+		{ q: "Round robin keeps overloading one slow server. What do you change?", a: "Switch to **least connections** (or least response time) so slow servers naturally get fewer new requests, and make health checks fail on high latency, not just on crashes." },
+		{ q: "Users lose their session when they hit a different server. Fix?", a: "Prefer making servers **stateless**: store sessions in Redis or use signed tokens. Sticky sessions work but break balance and lose sessions when a server dies." },
+		{ q: "L4 or L7 for this design?", a: "**L7** when you need to route by path or header, terminate TLS, or retry at the HTTP level. **L4** for raw throughput, non-HTTP protocols, or long-lived connections like WebSockets at huge scale." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Drawing one load balancer box and stopping.** Say it's replicated, or managed, so it isn't a single point of failure.
+- **Stateful app servers with sticky sessions** as the default. Make servers stateless and move state to a shared store.
+- **Round robin everywhere** without thinking about uneven servers or requests.
+- **Health checks that check too much**, so one shared dependency failing marks every server dead.
+- **Forgetting that load balancing can't fix low capacity.** You also need autoscaling and back-pressure.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'You need /api/* to go to API servers and /static/* to go to a file service. Which load balancer?', options: ['Layer 4', 'Layer 7', 'DNS round robin', 'None needed'], answer: 1, explain: 'Routing on the URL path means reading the HTTP request, which only a layer 7 balancer does.' },
+		{ q: 'One server is slower than the others. Which algorithm keeps response times low without any tuning?', options: ['Round robin', 'Random', 'Least connections', 'IP hash'], answer: 2, explain: 'Least connections sends new requests to the server with the fewest in flight, so a slow server automatically receives less.' },
+		{ q: 'Why are sticky sessions usually a bad default?', options: ['They are slower than TLS', 'Load becomes uneven and users lose sessions when their server dies', 'They break HTTP/2', 'They need UDP'], answer: 1, explain: 'Pinning users to servers ties state to machines. Prefer stateless servers with sessions in Redis or a signed token.' },
+		{ q: 'Your /health endpoint fails if the shared database is slow. The DB has a 10-second blip. What happens?', options: ['Only the slowest server is removed', 'Every server fails its health check and the load balancer has nowhere to send traffic', 'Nothing', 'The database is removed'], answer: 1, explain: 'Health checks that depend on a shared dependency can take the whole fleet out at once. Keep them focused on the server itself.' },
+		{ q: 'Traffic doubles and every server is at 100% CPU. What helps?', options: ['Switch to least connections', 'Switch to IP hash', 'Add servers (autoscaling), and shed or queue excess load', 'Lower the health check interval'], answer: 2, explain: 'Algorithms spread load; they cannot create capacity. You need more servers, and back-pressure until they arrive.' },
+	]}
+/>
+
+<Takeaways>
+- A load balancer gives **scale, availability and one front door**. It appears at several layers: DNS, regional LB, between services.
+- **L7** (Nginx, Envoy, ALB) reads HTTP and can route by path, terminate TLS, retry. **L4** is faster but only sees IPs and ports.
+- **Least connections** (or power of two choices) handles slow servers far better than round robin.
+- **Health checks** (active + passive) remove bad servers; keep them cheap and independent of shared dependencies.
+- Prefer **stateless servers** over sticky sessions.
+- The load balancer itself must be **redundant**; and **autoscaling**, not the algorithm, solves missing capacity.
+</Takeaways>

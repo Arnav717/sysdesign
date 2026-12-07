@@ -1,0 +1,156 @@
+---
+title: Consistency, CAP and PACELC
+description: What "consistent" means in distributed systems, the consistency models from strong to eventual, the CAP theorem explained properly, PACELC, and how to pick per feature.
+sidebar:
+  order: 8
+minutes: 11
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, Google, Meta, Microsoft, Uber, LinkedIn, Atlassian]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Once data lives on more than one machine ([replication](/hld/building-blocks/replication/), [sharding](/hld/building-blocks/sharding/)), a simple question gets hard: **if I write something and then you read it, do you see my write?**
+
+The answer is a **consistency model**: the promise a system makes about what readers can see. Interviewers care because the right promise depends on the feature. A bank balance and a like count need very different ones.
+
+## The consistency models, from strongest to weakest
+
+| Model | The promise | Feels like | Example use |
+|---|---|---|---|
+| **Strong (linearizable)** | Once a write is confirmed, **every** later read, by anyone, sees it. The system behaves like one single copy | One machine | Bank balances, inventory, seat booking, leader election, unique usernames |
+| **Sequential** | Everyone sees writes in the **same order**, but possibly a bit late | A slightly delayed single copy | Replicated logs |
+| **Causal** | If write B was caused by write A (a reply to a comment), everyone sees A before B. Unrelated writes may appear in any order | Conversations make sense | Comments, chat threads, social feeds |
+| **Read-your-writes** | **You** always see your own writes; others may see them later | "My save worked" | Profile edits, settings, posting |
+| **Monotonic reads** | Once you've seen a value, you never see an older one | Time doesn't go backwards | Any refreshing page |
+| **Eventual** | If writes stop, all copies **eventually** agree. No promise about when or what you see meanwhile | Gossip spreading | Like counts, view counts, DNS, recommendations |
+
+The middle ones (causal, read-your-writes, monotonic) are often called **session guarantees**. They're cheap to add on top of eventual consistency and fix most of the weirdness users actually notice.
+
+Stronger models cost **latency** (replicas must coordinate before answering) and **availability** (if they can't coordinate, they can't answer).
+
+## The CAP theorem
+
+CAP says a distributed data store can't fully have all three of these at once:
+
+- **C**onsistency: every read sees the latest write (here it means linearizability, the strongest model).
+- **A**vailability: every request to a working node gets a (non-error) response.
+- **P**artition tolerance: the system keeps working when the **network between nodes breaks**.
+
+The popular version, "pick two of three", is misleading. Networks **do** break (a cut cable, a misconfigured switch, a cloud zone losing connectivity), so **P is not optional**. The real statement is:
+
+> **When a network partition happens, you must choose between consistency and availability.**
+
+Step through it:
+
+<FlowAnimation
+	client:visible
+	title="A partition splits two replicas"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 'u1', label: 'User in Mumbai', x: 90, y: 60, kind: 'client', w: 130 },
+		{ id: 'u2', label: 'User in Delhi', x: 90, y: 200, kind: 'client', w: 130 },
+		{ id: 'a', label: 'Replica A', sub: 'Mumbai', x: 400, y: 60, kind: 'db' },
+		{ id: 'b', label: 'Replica B', sub: 'Delhi', x: 400, y: 200, kind: 'db' },
+	]}
+	edges={[['u1', 'a'], ['u2', 'b'], ['a', 'b']]}
+	scenarios={[
+		{ name: 'Choose consistency (CP)', steps: [
+			{ caption: 'The link between the replicas breaks. They can no longer sync.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { a: { text: 'PARTITIONED', tone: 'red' }, b: { text: 'PARTITIONED', tone: 'red' } } },
+			{ caption: 'The Mumbai user books the last seat on Replica A.', from: 'u1', to: 'a', label: 'book seat 12A' },
+			{ caption: 'A cannot confirm that B agrees, so a CP system refuses (or A, holding the majority, accepts and B stops serving).', from: 'a', to: 'u1', tone: 'amber', label: 'error / wait' },
+			{ caption: 'The Delhi user reads from B. B is cut off from the majority, so it refuses rather than risk showing old data.', from: 'u2', to: 'b', label: 'is 12A free?' },
+			{ caption: 'Result: some users get errors, but nobody ever sees wrong data, and the seat is never double-booked.', from: 'b', to: 'u2', tone: 'red', label: '503 unavailable' },
+		] },
+		{ name: 'Choose availability (AP)', steps: [
+			{ caption: 'The link between the replicas breaks.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { a: { text: 'PARTITIONED', tone: 'red' }, b: { text: 'PARTITIONED', tone: 'red' } } },
+			{ caption: 'Mumbai user posts a comment on Replica A. A accepts it immediately.', from: 'u1', to: 'a', label: 'post comment' },
+			{ caption: 'OK! The system stays available.', from: 'a', to: 'u1', tone: 'green', label: 'OK' },
+			{ caption: 'Delhi user reads from B. B answers right away, without the new comment: a stale read.', from: 'u2', to: 'b', label: 'GET comments' },
+			{ caption: 'When the link heals, the replicas sync and converge (eventual consistency). Any conflicting writes must be merged.', from: 'b', to: 'u2', tone: 'amber', label: 'old list' },
+		] },
+	]}
+/>
+
+- **CP systems** (prefer consistency): refuse or delay some requests during a partition. Examples: etcd, ZooKeeper, Spanner, HBase, a single-leader SQL database (writes stop until failover), MongoDB with majority writes.
+- **AP systems** (prefer availability): keep answering, possibly with stale data, and reconcile later. Examples: Cassandra, DynamoDB (default reads), Riak, DNS, CouchDB.
+
+Many databases are **tunable**, so it's more useful to say which behaviour you configure for each feature than to label the product.
+
+## PACELC: what about when nothing is broken?
+
+Partitions are rare. CAP says nothing about the **other 99.9%** of the time. PACELC fills that gap:
+
+> If there's a **P**artition, choose **A** or **C**. **E**lse (normal operation), choose **L**atency or **C**onsistency.
+
+Even with a healthy network, strong consistency means waiting for replicas to agree, maybe across regions. So the everyday trade-off is **latency vs consistency**:
+
+| System | During a partition | Normally | Shorthand |
+|---|---|---|---|
+| Cassandra, DynamoDB (default) | Availability | Low latency | **PA/EL** |
+| Spanner, etcd, ZooKeeper | Consistency | Consistency (pays latency) | **PC/EC** |
+| MongoDB (typical config) | Consistency | Latency (reads can hit secondaries) | PC/EL |
+
+## Choosing per feature
+
+Systems aren't "consistent" or "eventually consistent" as a whole. **Each feature** gets the guarantee it needs:
+
+| Feature | What it needs | Why |
+|---|---|---|
+| Payment, wallet balance | **Strong** | Showing or spending money twice is unacceptable |
+| Booking the last seat / item | **Strong** for the booking itself | Double booking is a real cost |
+| Unique username at signup | **Strong** | Two people must not both get `arnav` |
+| User's own profile after editing | **Read-your-writes** | Users must see their change, others can lag |
+| Chat messages in a thread | **Causal** (+ per-conversation order) | Replies must not appear before what they reply to |
+| Like / view counts | **Eventual** | Off by a few for a few seconds is fine |
+| Search index, recommendations | **Eventual** | Minutes of lag is fine |
+
+A common real pattern: the **write path** for the critical part is strongly consistent (one leader, a transaction), and everything **derived** from it (caches, search, feeds, analytics) is eventually consistent and updated through events.
+
+<Soundbite>
+"Not everything needs the same guarantee. Seat booking must be strongly consistent, so it's a transaction on a single leader, and during a partition we'd rather reject a booking than double-sell. The seat map users browse is served from a cache and can be a few seconds stale, which is fine because we re-check availability at booking time."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "Is CAP a reason to pick NoSQL over SQL?", a: "No. CAP only describes behaviour **during a network partition**. The useful question is per feature: during a partition, do we refuse requests (consistent) or answer with possibly stale data (available)? PACELC adds the everyday trade-off: latency vs consistency." },
+		{ q: "Which parts of an e-commerce app need strong consistency?", a: "Inventory decrements, payments, orders and coupons used once. Product descriptions, reviews, recommendations and view counts can be **eventually consistent**." },
+		{ q: "What does “read your own writes” mean and how do you get it?", a: "After I change something, **I** always see the change, even if others see it a bit later. Route the writer's reads to the leader briefly, or use session tokens that carry the write version." },
+		{ q: "How do you get strong consistency across regions, and what does it cost?", a: "A consensus-based database (Spanner, CockroachDB) or a single home region per record. Cost: every write waits for a **cross-region round trip** (tens to hundreds of ms)." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **"CAP: I pick CA."** Partitions happen, so you can't opt out of P. The real choice is C vs A **during** a partition.
+- **Labelling a whole system** CP or AP. Say what each feature needs.
+- **Using "consistency" loosely.** CAP's C (linearizability) is not ACID's C (rules and constraints hold).
+- **Forgetting latency.** Strong consistency costs time even when the network is fine (PACELC).
+- **Promising strong consistency across regions** without mentioning the cost: every write waits for cross-region round trips.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'What does CAP really force you to choose?', options: ['Any two of C, A and P at all times', 'Between consistency and availability when a network partition happens', 'Between SQL and NoSQL', 'Between latency and throughput'], answer: 1, explain: 'Partitions are a fact of life, so P is required. When one happens, a system either refuses some requests (C) or answers with possibly stale data (A).' },
+		{ q: 'A user edits their bio and must see the change immediately; other users can see it a few seconds later. Which guarantee is needed?', options: ['Linearizability for everyone', 'Read-your-writes', 'Eventual only', 'Causal only'], answer: 1, explain: 'Only the writer needs to see their own change right away. Read-your-writes gives that cheaply.' },
+		{ q: 'Which feature can safely be eventually consistent?', options: ['Wallet balance', 'Last seat on a flight', 'Number of views on a video', 'Unique username registration'], answer: 2, explain: 'A view count that\'s briefly off harms nobody. The others can cause double spends, double bookings or duplicate accounts.' },
+		{ q: 'PACELC adds what to CAP?', options: ['Security', 'The latency vs consistency trade-off during normal operation', 'Partition tolerance', 'Pricing'], answer: 1, explain: 'Else (no partition), a system still trades latency against consistency, because coordinating replicas takes time.' },
+		{ q: 'A reply to a comment shows up before the comment itself for some users. Which model would prevent this?', options: ['Eventual consistency', 'Causal consistency', 'Monotonic reads', 'Read-your-writes'], answer: 1, explain: 'Causal consistency guarantees that effects (the reply) are never seen before their causes (the comment).' },
+	]}
+/>
+
+<Takeaways>
+- A **consistency model** is the promise about what readers see: **strong** (like one copy) → **causal** → **session guarantees** (read-your-writes, monotonic) → **eventual**.
+- **CAP:** during a **partition**, choose **consistency** (reject some requests) or **availability** (serve possibly stale data). "Pick CA" is not a real option.
+- **PACELC:** without a partition, you still trade **latency vs consistency**.
+- Pick the guarantee **per feature**: strong for money, bookings and uniqueness; read-your-writes for a user's own edits; eventual for counts, feeds and search.
+- Typical design: a **strongly consistent write path**, with **eventually consistent derived data** (caches, indexes, feeds).
+</Takeaways>

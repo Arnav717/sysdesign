@@ -1,0 +1,242 @@
+---
+title: Databases, indexes and transactions
+description: SQL vs NoSQL and how to choose, the main NoSQL families, how indexes work (B-trees vs LSM trees), ACID transactions, isolation levels, and locking for things like seat booking.
+sidebar:
+  order: 4
+minutes: 14
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, Google, Meta, Microsoft, Uber, Stripe, Flipkart, Razorpay]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Every design has a box labelled **"DB"**. Interviewers will ask what's inside it: which kind of database, what the tables or documents look like, which **indexes** make the queries fast, and what happens when two users change the same thing at once.
+
+This lesson gives you the vocabulary and the defaults.
+
+## Relational (SQL) databases
+
+A relational database (PostgreSQL, MySQL, SQL Server, Oracle) stores data in **tables** with a fixed **schema**: named columns with types. Rows refer to each other with **foreign keys**, and you combine tables with **joins**.
+
+```sql
+CREATE TABLE users  (id BIGINT PRIMARY KEY, email TEXT UNIQUE, name TEXT);
+CREATE TABLE orders (id BIGINT PRIMARY KEY, user_id BIGINT REFERENCES users(id),
+                     total_cents INT, status TEXT, created_at TIMESTAMPTZ);
+
+-- A user's last 10 orders
+SELECT o.id, o.total_cents FROM orders o
+WHERE o.user_id = 42 ORDER BY o.created_at DESC LIMIT 10;
+```
+
+What you get:
+
+- **Transactions** with ACID guarantees (more below). Money, inventory and bookings need this.
+- **Flexible queries**: joins, filters, aggregates, ad-hoc questions you didn't plan for.
+- **Constraints**: unique emails, valid foreign keys, enforced by the database itself.
+- Decades of tooling, and people who know it.
+
+The limit people quote is **scaling writes**: one primary handles all writes. But a single modern Postgres machine handles tens of thousands of writes per second and terabytes of data. **Most systems never outgrow it**, and when they do, you [shard](/hld/building-blocks/sharding/).
+
+## NoSQL: four main families
+
+"NoSQL" just means "not a relational table store". The families are very different from each other:
+
+| Family | Data model | Examples | Great for | Weak at |
+|---|---|---|---|---|
+| **Key-value** | `key → blob`, lookup by key only | DynamoDB, Redis, Riak | Sessions, carts, caching, very high throughput by key | Any query that isn't "get by key" |
+| **Document** | JSON-like documents, nested fields | MongoDB, Couchbase, Firestore | Data that's read as a whole (a product with variants), changing schemas | Joins across documents, multi-document transactions (possible, but costly) |
+| **Wide-column** | Rows with a partition key + sorted columns | **Cassandra**, HBase, Bigtable, ScyllaDB | **Huge write volume**, time-ordered data (messages, events, sensor data) | Ad-hoc queries; you design tables per query |
+| **Graph** | Nodes and edges | Neo4j, Amazon Neptune | Many-hop relationships: "friends of friends who like X", fraud rings | Simple high-volume lookups |
+
+Specialised stores you'll also use: **search** (Elasticsearch, OpenSearch) for full-text, **time-series** (InfluxDB, TimescaleDB, Prometheus), **object storage** (S3) for files and blobs, **vector databases** for embeddings.
+
+### How to choose
+
+Start with **"Postgres, unless there's a reason not to."** Then look for those reasons:
+
+| If the requirements say… | Lean towards |
+|---|---|
+| Money, inventory, bookings, strong consistency, relations between entities | **Relational** |
+| Simple access by ID at enormous scale, predictable single-digit ms latency | **Key-value** (DynamoDB) |
+| Massive write throughput, append-mostly, query by one key + time range (chat messages, activity logs, IoT) | **Wide-column** (Cassandra) |
+| Flexible, nested records read as a unit; schema evolves fast | **Document** (MongoDB) |
+| Full-text search, fuzzy matching, relevance ranking | **Search engine**, fed from the main DB |
+| Images, videos, files | **Object storage** (S3), with metadata in a DB |
+
+Real systems use **several**: Postgres for orders, Redis for caching, Cassandra for messages, S3 for photos, Elasticsearch for search. That's normal and worth saying.
+
+<Soundbite>
+"Orders and payments need transactions, so they live in Postgres. Chat messages are huge in volume and always read by conversation and time, so they go in Cassandra with the conversation ID as the partition key and the message time as the clustering key. Photos go to S3; only their metadata goes in the database."
+</Soundbite>
+
+## Indexes: how queries get fast
+
+Without an index, `WHERE email = 'a@b.com'` means checking **every row**: a **full table scan**. With 100 million rows, that's seconds. An **index** is a separate, sorted structure that points to rows, like the index at the back of a book.
+
+### B-tree indexes (the default)
+
+Most relational databases use **B-trees** (technically B+ trees). Picture a very wide, shallow tree of sorted keys:
+
+- Each node holds hundreds of keys, so even **a billion rows need only 3–4 levels**. A lookup reads 3–4 pages, many of them already in memory.
+- Keys are **sorted**, so the index also serves **range queries** (`created_at > '2026-01-01'`), `ORDER BY` and prefix matches.
+- Writes update the tree **in place**, which means random disk writes.
+
+### LSM trees (write-optimised)
+
+Cassandra, RocksDB, LevelDB, ScyllaDB and HBase use **log-structured merge trees**. They never update in place. Step through a write and a read:
+
+<FlowAnimation
+	client:visible
+	title="LSM tree: write path and read path"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'c', label: 'Client', x: 80, y: 135, kind: 'client' },
+		{ id: 'wal', label: 'Commit log', sub: 'append-only', x: 290, y: 50, kind: 'plain' },
+		{ id: 'mem', label: 'Memtable', sub: 'sorted, in RAM', x: 290, y: 135, kind: 'cache' },
+		{ id: 'sst', label: 'SSTables', sub: 'sorted files on disk', x: 520, y: 135, kind: 'db', w: 140 },
+		{ id: 'bloom', label: 'Bloom filters', x: 520, y: 225, kind: 'plain' },
+	]}
+	edges={[['c', 'wal'], ['c', 'mem'], ['mem', 'sst'], ['c', 'bloom'], ['bloom', 'sst']]}
+	scenarios={[
+		{ name: 'Write', steps: [
+			{ caption: 'First, the write is appended to a commit log on disk. Appending is the fastest kind of disk write, and it means nothing is lost if the machine crashes.', from: 'c', to: 'wal', label: 'PUT k=7' },
+			{ caption: 'Then it goes into the memtable: a sorted structure in memory. The client gets OK now. Fast!', from: 'c', to: 'mem', tone: 'green', label: 'PUT k=7' },
+			{ caption: 'When the memtable is full (say 64 MB), it is written to disk as an immutable sorted file: an SSTable. One big sequential write.', from: 'mem', to: 'sst', tone: 'amber', label: 'flush' },
+			{ caption: 'Over time there are many SSTables. A background job, compaction, merges them, keeping only the newest value of each key and dropping deleted ones.', from: 'sst', to: 'sst', tone: 'amber', label: 'compaction' },
+		] },
+		{ name: 'Read', steps: [
+			{ caption: 'A read checks the memtable first: the newest data is there.', from: 'c', to: 'mem', label: 'GET k=7' },
+			{ caption: 'Not there? It may be in any SSTable. Checking every file would be slow, so each SSTable has a Bloom filter: a tiny structure that says "definitely not here" or "maybe here".', from: 'c', to: 'bloom', label: 'k=7?' },
+			{ caption: 'Only the SSTables that say "maybe" are actually read. Reads do more work than in a B-tree, which is the price for very fast writes.', from: 'bloom', to: 'sst', tone: 'green', label: 'check 1 file' },
+		] },
+	]}
+/>
+
+| | B-tree | LSM tree |
+|---|---|---|
+| Writes | Update in place (random I/O) | **Append + sequential flush: very fast** |
+| Reads | **Fast and predictable** | May check several files (Bloom filters help) |
+| Background work | Little | Compaction uses CPU and disk |
+| Used by | Postgres, MySQL, most SQL databases | Cassandra, RocksDB, HBase, ScyllaDB |
+| Pick for | Read-heavy, general purpose | **Write-heavy**: logs, messages, metrics, events |
+
+### Index rules worth knowing
+
+- **Indexes speed up reads and slow down writes.** Every insert must also update every index. Don't index everything.
+- **Composite indexes follow the leftmost-prefix rule.** An index on `(user_id, created_at)` serves `WHERE user_id = 42` and `WHERE user_id = 42 ORDER BY created_at`, but **not** `WHERE created_at > …` alone.
+- **Covering index:** if the index contains every column the query needs, the database never touches the table. Very fast.
+- **Low-selectivity columns** (like `status` with 3 values) are poor index candidates on their own.
+- In an interview, after writing your schema, say: **"I'd index `orders(user_id, created_at)` for the order-history query."** Tie each index to a query.
+
+## Transactions and ACID
+
+A **transaction** groups several operations so they all happen, or none do. Classic example: moving ₹500 from A to B is two updates, and you must never do only one.
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 500 WHERE id = 'A';
+UPDATE accounts SET balance = balance + 500 WHERE id = 'B';
+COMMIT;
+```
+
+| Letter | Means | In plain words |
+|---|---|---|
+| **A**tomicity | All or nothing | A crash halfway rolls back the first update |
+| **C**onsistency | Rules hold before and after | Balances never go negative if you have that constraint |
+| **I**solation | Concurrent transactions don't see each other's half-done work | Two transfers at once behave as if one ran after the other (depending on level) |
+| **D**urability | Committed means saved | After `COMMIT` returns, a power cut doesn't lose it (thanks to the write-ahead log) |
+
+### Isolation levels
+
+Full isolation is expensive, so databases offer weaker levels. Each level prevents some **anomalies**:
+
+| Level | Dirty read (see uncommitted data) | Non-repeatable read (row changes between two reads) | Phantom (new rows appear in a range) | Notes |
+|---|---|---|---|---|
+| Read uncommitted | Possible | Possible | Possible | Almost never used |
+| **Read committed** | Prevented | Possible | Possible | **Postgres default** |
+| **Repeatable read** | Prevented | Prevented | Possible (prevented in Postgres and MySQL InnoDB in most cases) | **MySQL InnoDB default** |
+| **Serializable** | Prevented | Prevented | Prevented | As if transactions ran one at a time. Safest, slowest, may abort and retry |
+
+The anomaly that bites real systems most is the **lost update**: two transactions read the same value, both modify it, and one overwrites the other. For example, two people booking the last seat.
+
+### Booking the last seat: locking
+
+Two common fixes:
+
+**Pessimistic locking**: lock the row while you decide.
+
+```sql
+BEGIN;
+SELECT status FROM seats WHERE id = 'A12' FOR UPDATE;   -- others wait here
+-- if status = 'free':
+UPDATE seats SET status = 'held', user_id = 42 WHERE id = 'A12';
+COMMIT;
+```
+
+**Optimistic locking**: don't lock; check nothing changed when you write.
+
+```sql
+-- read: status = 'free', version = 7
+UPDATE seats SET status = 'held', user_id = 42, version = 8
+WHERE id = 'A12' AND version = 7;
+-- 1 row updated → you got it.  0 rows → someone else did; tell the user or retry.
+```
+
+| | Pessimistic | Optimistic |
+|---|---|---|
+| Conflicts are… | Common (hot rows, flash sales) | **Rare** (most edits don't collide) |
+| Cost | Waiting on locks, risk of deadlocks | Retries when a conflict happens |
+| Default for | Seat or inventory hot spots | **Most web apps**: profile edits, documents |
+
+A simpler trick for counters: do it in one atomic statement, `UPDATE items SET stock = stock - 1 WHERE id = 9 AND stock > 0`. No read-then-write gap at all.
+
+## Normalise or denormalise?
+
+- **Normalised:** each fact stored once (the user's name lives only in `users`). Writes are simple and consistent; reads need joins.
+- **Denormalised:** copy data where it's read (store the author's name inside each post). Reads are fast and join-free; writes must update every copy.
+
+Start normalised. Denormalise **specific hot read paths** when you can explain the read pattern that needs it, and how copies get updated (often asynchronously, through events).
+
+<FollowUps
+	items={[
+		{ q: "Your query is slow even though the column is indexed. Why?", a: "Common causes: the index isn't **selective** (most rows match), a function or type cast on the column stops the index being used, the composite index columns are in the wrong order, or the planner's statistics are stale. Check with `EXPLAIN`." },
+		{ q: "When does a NoSQL store beat Postgres?", a: "When access is **by key at very high write volume** with simple queries (Cassandra, DynamoDB), when you need flexible documents, or when scale-out is needed from day one. Postgres wins when you need joins, transactions and ad-hoc queries." },
+		{ q: "Two users book the last seat at the same time. How does the database stop a double booking?", a: "Use a **transaction** with a row lock (`SELECT … FOR UPDATE`), or a conditional update (`UPDATE seats SET held_by = ? WHERE id = ? AND held_by IS NULL`) and check rows affected. A unique constraint also works as the final guard." },
+		{ q: "Why are LSM trees faster for writes than B-trees?", a: "LSM trees write **sequentially** to an in-memory table and flush sorted files, instead of updating pages in place. The cost moves to reads (check several files, helped by Bloom filters) and background compaction." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **"NoSQL because it scales"** with no access pattern to back it up. Say what queries you need first.
+- **Choosing Cassandra or DynamoDB and then needing ad-hoc queries or joins.** Those stores are designed per query.
+- **No indexes in the schema**, or indexes that don't match any query.
+- **Read-then-write without locking or a version check**, which causes lost updates (double bookings, oversold stock).
+- **Storing images or videos in the database.** Put files in object storage and keep the URL in the DB.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'A chat app stores billions of messages, always read as "latest messages in conversation X". Best fit?', options: ['Graph database', 'Wide-column store (e.g. Cassandra) with conversation ID as partition key and time as clustering key', 'A single MySQL table with no index', 'Object storage'], answer: 1, explain: 'Huge append-heavy volume, always queried by one key plus a time range: exactly what wide-column stores are built for.' },
+		{ q: 'You have an index on (user_id, created_at). Which query can NOT use it efficiently?', options: ['WHERE user_id = 5', 'WHERE user_id = 5 ORDER BY created_at DESC', 'WHERE created_at > now() - interval \'1 day\'', 'WHERE user_id = 5 AND created_at > …'], answer: 2, explain: 'Composite indexes follow the leftmost-prefix rule. Filtering only on the second column skips the first, so the index can\'t be used for a seek.' },
+		{ q: 'Why are LSM-tree databases fast at writes?', options: ['They skip durability', 'They append to a log and buffer in memory, then flush sorted files sequentially instead of updating in place', 'They have no indexes', 'They use B-trees in RAM only'], answer: 1, explain: 'Sequential appends and batched flushes avoid random in-place updates. The cost moves to reads and compaction.' },
+		{ q: 'Two users try to book seat A12 at the same moment and both succeed. Which anomaly is this, and what fixes it?', options: ['Dirty read: use read uncommitted', 'Lost update / race: use SELECT … FOR UPDATE or a version check on update', 'Phantom read: add an index', 'Durability: add a WAL'], answer: 1, explain: 'Both read "free" and both wrote. Lock the row while deciding, or make the write conditional on the version you read.' },
+		{ q: 'Which ACID property guarantees a committed transfer survives a power cut?', options: ['Atomicity', 'Consistency', 'Isolation', 'Durability'], answer: 3, explain: 'Durability: once COMMIT returns, the change is safely on disk (via the write-ahead log).' },
+	]}
+/>
+
+<Takeaways>
+- Default to a **relational DB** (Postgres); pick others for a **specific access pattern**: key-value for lookups by ID at scale, wide-column for huge time-ordered writes, document for nested records, search engines for text.
+- Real systems use **several stores**. Files go to **object storage**.
+- **Indexes** make reads fast and writes slower. **B-trees** for general/read-heavy, **LSM trees** for write-heavy. Tie every index to a query; remember the **leftmost-prefix** rule.
+- **ACID** transactions for anything involving money or inventory. Know **read committed**, **repeatable read**, **serializable**.
+- Prevent lost updates with **pessimistic locks** (hot rows) or **optimistic version checks** (rare conflicts), or a single atomic `UPDATE … WHERE`.
+</Takeaways>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export type FlowNode = {
@@ -30,22 +30,22 @@ export type Scenario = { name: string; steps: FlowStep[] };
 type Tone = 'accent' | 'green' | 'red' | 'amber' | 'violet';
 
 const TONE: Record<Tone, string> = {
-	accent: '#8ab4ff',
-	green: '#7ee2a8',
-	red: '#ff8a8a',
-	amber: '#f5c26b',
-	violet: '#c4a7ff',
+	accent: '#52a8ff',
+	green: '#45c46b',
+	red: '#ff6166',
+	amber: '#f5a524',
+	violet: '#a78bfa',
 };
 
 const KIND_STROKE: Record<NonNullable<FlowNode['kind']>, string> = {
-	client: '#8b919c',
-	server: '#8ab4ff',
-	db: '#f5c26b',
-	cache: '#7ee2a8',
-	queue: '#c4a7ff',
-	lb: '#8ab4ff',
-	cdn: '#7ee2a8',
-	plain: '#5a606b',
+	client: '#8f8f8f',
+	server: '#52a8ff',
+	db: '#f5a524',
+	cache: '#45c46b',
+	queue: '#a78bfa',
+	lb: '#52a8ff',
+	cdn: '#45c46b',
+	plain: '#666666',
 };
 
 type Props = {
@@ -59,6 +59,31 @@ type Props = {
 	/** ms per step while playing */
 	speed?: number;
 };
+
+/** Small line icons, drawn in a 14×14 box. */
+function KindIcon({ kind, color }: { kind: NonNullable<FlowNode['kind']>; color: string }) {
+	const p = { fill: 'none', stroke: color, strokeWidth: 1.3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+	switch (kind) {
+		case 'client':
+			return (<g {...p}><rect x={2} y={2.5} width={10} height={7} rx={1} /><path d="M0.5 11.5h13" /></g>);
+		case 'server':
+			return (<g {...p}><rect x={2} y={1.5} width={10} height={4.5} rx={1} /><rect x={2} y={8} width={10} height={4.5} rx={1} /><path d="M4.5 3.75h.01M4.5 10.25h.01" /></g>);
+		case 'db':
+			return (<g {...p}><ellipse cx={7} cy={3} rx={5} ry={1.8} /><path d="M2 3v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V3M2 7c0 1 2.2 1.8 5 1.8S12 8 12 7" /></g>);
+		case 'cache':
+			return (<g {...p}><path d="M8 1L3 8h4l-1 5 5-7H7l1-5z" /></g>);
+		case 'queue':
+			return (<g {...p}><rect x={1.5} y={4} width={3} height={6} rx={0.6} /><rect x={5.5} y={4} width={3} height={6} rx={0.6} /><rect x={9.5} y={4} width={3} height={6} rx={0.6} /></g>);
+		case 'lb':
+			return (<g {...p}><path d="M1.5 7h4M5.5 7l6-4.5M5.5 7h6M5.5 7l6 4.5" /></g>);
+		case 'cdn':
+			return (<g {...p}><circle cx={7} cy={7} r={5.5} /><path d="M1.5 7h11M7 1.5c2 2 2 9 0 11M7 1.5c-2 2-2 9 0 11" /></g>);
+		default:
+			return (<g {...p}><rect x={2} y={2} width={10} height={10} rx={2} /></g>);
+	}
+}
+
+const SPEEDS = [0.5, 1, 2];
 
 const NODE_W = 120;
 const NODE_H = 52;
@@ -100,6 +125,8 @@ export default function FlowAnimation({
 	const [sIdx, setSIdx] = useState(0);
 	const [i, setI] = useState(0);
 	const [playing, setPlaying] = useState(false);
+	const [rate, setRate] = useState(1);
+	const frame = useRef<HTMLDivElement>(null);
 	const scenario = allScenarios[sIdx];
 	const step = scenario.steps[i];
 	const last = scenario.steps.length - 1;
@@ -112,9 +139,28 @@ export default function FlowAnimation({
 			setPlaying(false);
 			return;
 		}
-		const t = setTimeout(() => setI((v) => Math.min(v + 1, last)), speed);
+		const t = setTimeout(() => setI((v) => Math.min(v + 1, last)), speed / rate);
 		return () => clearTimeout(t);
-	}, [playing, i, last, speed]);
+	}, [playing, i, last, speed, rate]);
+
+	const prev = () => { setPlaying(false); setI((v) => Math.max(0, v - 1)); };
+	const next = () => { setPlaying(false); setI((v) => Math.min(last, v + 1)); };
+	const toggle = () => {
+		if (i >= last) setI(0);
+		setPlaying((p) => !p);
+	};
+	const fullscreen = () => {
+		const el = frame.current;
+		if (!el) return;
+		if (document.fullscreenElement) document.exitFullscreen();
+		else el.requestFullscreen?.();
+	};
+	const onKey = (e: React.KeyboardEvent) => {
+		if ((e.target as HTMLElement).tagName === 'BUTTON' && e.key === ' ') return;
+		if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+		else if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+		else if (e.key === ' ' || e.key === 'k') { e.preventDefault(); toggle(); }
+	};
 
 	const pick = (k: number) => {
 		setSIdx(k);
@@ -128,10 +174,10 @@ export default function FlowAnimation({
 	const tone = TONE[step?.tone ?? 'accent'];
 
 	return (
-		<div className="viz not-content">
+		<div className="viz flow not-content" ref={frame} tabIndex={0} onKeyDown={onKey} aria-label={`${title}. Use left and right arrow keys to step.`}>
 			<div className="viz-head">
 				<span>{title}</span>
-				<span>step through</span>
+				<span>← → to step · space to play</span>
 			</div>
 			{allScenarios.length > 1 && (
 				<div className="row" style={{ padding: '0.75rem 1rem 0', gap: '0.4rem' }}>
@@ -146,7 +192,7 @@ export default function FlowAnimation({
 				<svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label={title}>
 					<defs>
 						<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-							<path d="M0,0 L10,5 L0,10 z" fill="#3a404a" />
+							<path d="M0,0 L10,5 L0,10 z" fill="#3d3d3d" />
 						</marker>
 					</defs>
 					{edges.map(([a, b]) => {
@@ -162,7 +208,7 @@ export default function FlowAnimation({
 								y1={A.y}
 								x2={B.x}
 								y2={B.y}
-								stroke={hot ? tone : '#2a2e35'}
+								stroke={hot ? tone : '#2e2e2e'}
 								strokeWidth={hot ? 2 : 1.5}
 								strokeDasharray={hot ? '0' : '4 4'}
 								style={{ transition: 'stroke 0.3s' }}
@@ -179,16 +225,19 @@ export default function FlowAnimation({
 									width={w}
 									height={NODE_H}
 									rx={10}
-									fill={isActive ? '#18202e' : '#14171c'}
-									stroke={isActive ? KIND_STROKE[n.kind ?? 'plain'] : '#2a2e35'}
+									fill={isActive ? '#0f1b2d' : '#141414'}
+									stroke={isActive ? KIND_STROKE[n.kind ?? 'plain'] : '#2e2e2e'}
 									strokeWidth={isActive ? 1.8 : 1}
 									style={{ transition: 'all 0.3s' }}
 								/>
-								<text x={w / 2} y={n.sub ? 22 : 31} textAnchor="middle" fill="#e6e8ec" fontSize={13} fontWeight={600}>
+								<g transform={`translate(10, ${NODE_H / 2 - 7})`}>
+									<KindIcon kind={n.kind ?? 'plain'} color={isActive ? KIND_STROKE[n.kind ?? 'plain'] : '#737373'} />
+								</g>
+								<text x={w / 2 + 8} y={n.sub ? 22 : 31} textAnchor="middle" fill="#ededed" fontSize={13} fontWeight={600}>
 									{n.label}
 								</text>
 								{n.sub && (
-									<text x={w / 2} y={39} textAnchor="middle" fill="#8b919c" fontSize={10.5}>
+									<text x={w / 2 + 8} y={39} textAnchor="middle" fill="#8f8f8f" fontSize={10.5}>
 										{n.sub}
 									</text>
 								)}
@@ -206,7 +255,7 @@ export default function FlowAnimation({
 												width={64}
 												height={20}
 												rx={10}
-												fill="#0b0c0e"
+												fill="#0a0a0a"
 												stroke={TONE[badge.tone ?? 'accent']}
 											/>
 											<text x={w / 2} y={0} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={TONE[badge.tone ?? 'accent']}>
@@ -254,22 +303,36 @@ export default function FlowAnimation({
 						</motion.div>
 					</AnimatePresence>
 					<div className="row" style={{ flexShrink: 0 }}>
-						<button onClick={() => setI((v) => Math.max(0, v - 1))} disabled={i === 0} aria-label="Previous step">
+						<button onClick={prev} disabled={i === 0} aria-label="Previous step">
 							←
 						</button>
-						<button
-							className="primary"
-							onClick={() => {
-								if (i >= last) setI(0);
-								setPlaying((p) => !p);
-							}}
-						>
+						<button className="primary" onClick={toggle} style={{ minWidth: 64 }}>
 							{playing ? 'Pause' : i >= last ? 'Replay' : 'Play'}
 						</button>
-						<button onClick={() => setI((v) => Math.min(last, v + 1))} disabled={i === last} aria-label="Next step">
+						<button onClick={next} disabled={i === last} aria-label="Next step">
 							→
 						</button>
 					</div>
+				</div>
+				<div className="flow-bar">
+					<div className="flow-steps" role="tablist" aria-label="Steps">
+						{scenario.steps.map((_, k) => (
+							<button
+								key={k}
+								role="tab"
+								aria-selected={k === i}
+								aria-label={`Step ${k + 1}`}
+								className={k <= i ? 'on' : ''}
+								onClick={() => { setPlaying(false); setI(k); }}
+							/>
+						))}
+					</div>
+					<button className="flow-ghost" onClick={() => setRate((r) => SPEEDS[(SPEEDS.indexOf(r) + 1) % SPEEDS.length])} aria-label="Playback speed">
+						{rate}×
+					</button>
+					<button className="flow-ghost" onClick={fullscreen} aria-label="Fullscreen">
+						⛶
+					</button>
 				</div>
 			</div>
 		</div>

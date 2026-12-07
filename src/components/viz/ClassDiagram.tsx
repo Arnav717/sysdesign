@@ -39,10 +39,10 @@ function clip(cx: number, cy: number, w: number, h: number, dx: number, dy: numb
 }
 
 const KIND_COLOR: Record<string, string> = {
-	class: '#8ab4ff',
-	interface: '#7ee2a8',
-	abstract: '#c4a7ff',
-	enum: '#f5c26b',
+	class: '#52a8ff',
+	interface: '#45c46b',
+	abstract: '#a78bfa',
+	enum: '#f5a524',
 };
 
 export default function ClassDiagram({
@@ -75,16 +75,16 @@ export default function ClassDiagram({
 				<svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label={title ?? 'Class diagram'}>
 					<defs>
 						<marker id="uml-tri" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto">
-							<path d="M1,1 L11,6 L1,11 z" fill="#111317" stroke="#b4b9c2" strokeWidth="1.2" />
+							<path d="M1,1 L11,6 L1,11 z" fill="#111111" stroke="#a1a1a1" strokeWidth="1.2" />
 						</marker>
 						<marker id="uml-open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto">
-							<path d="M1,1 L11,6 L1,11" fill="none" stroke="#b4b9c2" strokeWidth="1.2" />
+							<path d="M1,1 L11,6 L1,11" fill="none" stroke="#a1a1a1" strokeWidth="1.2" />
 						</marker>
 						<marker id="uml-diamond-filled" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="16" markerHeight="10" orient="auto">
-							<path d="M1,5 L8,1 L15,5 L8,9 z" fill="#b4b9c2" />
+							<path d="M1,5 L8,1 L15,5 L8,9 z" fill="#a1a1a1" />
 						</marker>
 						<marker id="uml-diamond" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="16" markerHeight="10" orient="auto">
-							<path d="M1,5 L8,1 L15,5 L8,9 z" fill="#111317" stroke="#b4b9c2" strokeWidth="1.2" />
+							<path d="M1,5 L8,1 L15,5 L8,9 z" fill="#111111" stroke="#a1a1a1" strokeWidth="1.2" />
 						</marker>
 					</defs>
 					{relations.map((r, k) => {
@@ -101,9 +101,9 @@ export default function ClassDiagram({
 						const startM = r.type === 'composes' ? 'url(#uml-diamond-filled)' : r.type === 'aggregates' ? 'url(#uml-diamond)' : undefined;
 						return (
 							<g key={k}>
-								<line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#b4b9c2" strokeWidth={1.2} strokeDasharray={dashed ? '5 4' : undefined} markerEnd={end} markerStart={startM} />
+								<line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#a1a1a1" strokeWidth={1.2} strokeDasharray={dashed ? '5 4' : undefined} markerEnd={end} markerStart={startM} />
 								{r.label && (
-									<text x={(x1 + x2) / 2 + 6} y={(y1 + y2) / 2 - 6} fontSize={10.5} fill="#8b919c">
+									<text x={(x1 + x2) / 2 + 6} y={(y1 + y2) / 2 - 6} fontSize={10.5} fill="#8f8f8f">
 										{r.label}
 									</text>
 								)}
@@ -120,24 +120,24 @@ export default function ClassDiagram({
 						const mTop = fTop + (f.length ? f.length * LINE + 10 : 6);
 						return (
 							<g key={c.id}>
-								<rect x={left} y={top} width={c.w} height={c.h} rx={8} fill="#14171c" stroke={col} strokeWidth={1.2} />
+								<rect x={left} y={top} width={c.w} height={c.h} rx={8} fill="#141414" stroke={col} strokeWidth={1.2} />
 								{c.kind && c.kind !== 'class' && (
 									<text x={c.x} y={top + 12} textAnchor="middle" fontSize={9} fill={col}>
 										«{c.kind}»
 									</text>
 								)}
-								<text x={c.x} y={top + (c.kind && c.kind !== 'class' ? 26 : 22)} textAnchor="middle" fontSize={13} fontWeight={650} fill="#f2f4f7" fontStyle={c.kind === 'abstract' || c.kind === 'interface' ? 'italic' : 'normal'}>
+								<text x={c.x} y={top + (c.kind && c.kind !== 'class' ? 26 : 22)} textAnchor="middle" fontSize={13} fontWeight={650} fill="#ededed" fontStyle={c.kind === 'abstract' || c.kind === 'interface' ? 'italic' : 'normal'}>
 									{c.name}
 								</text>
-								<line x1={left} x2={left + c.w} y1={fTop} y2={fTop} stroke="#2a2e35" />
+								<line x1={left} x2={left + c.w} y1={fTop} y2={fTop} stroke="#2e2e2e" />
 								{f.map((s, k) => (
-									<text key={s} x={left + 10} y={fTop + 16 + k * LINE} fontSize={11} fill="#b4b9c2" fontFamily="JetBrains Mono Variable, monospace">
+									<text key={s} x={left + 10} y={fTop + 16 + k * LINE} fontSize={11} fill="#a1a1a1" fontFamily="Geist Mono Variable, monospace">
 										{s}
 									</text>
 								))}
-								<line x1={left} x2={left + c.w} y1={mTop} y2={mTop} stroke="#2a2e35" />
+								<line x1={left} x2={left + c.w} y1={mTop} y2={mTop} stroke="#2e2e2e" />
 								{m.map((s, k) => (
-									<text key={s} x={left + 10} y={mTop + 16 + k * LINE} fontSize={11} fill="#d7dae0" fontFamily="JetBrains Mono Variable, monospace">
+									<text key={s} x={left + 10} y={mTop + 16 + k * LINE} fontSize={11} fill="#d4d4d4" fontFamily="Geist Mono Variable, monospace">
 										{s}
 									</text>
 								))}

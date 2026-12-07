@@ -3,8 +3,9 @@ title: Back-of-envelope estimation
 description: Turn "millions of users" into requests per second, storage and bandwidth, fast, with shortcuts and a calculator.
 sidebar:
   order: 2
-minutes: 20
+minutes: 11
 difficulty: beginner
+priority: must-know
 companies: [Google, Amazon, Meta, Microsoft]
 ---
 
@@ -12,6 +13,7 @@ import EstimationCalc from '../../../../components/viz/EstimationCalc.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
 
 "Back-of-envelope" means **rough math you could do on the back of an envelope**. No calculator, no exact answers. The goal is to know whether you're dealing with **10 requests per second or 1 million**, because those two need completely different designs.
 
@@ -137,6 +139,15 @@ Things to notice while you play:
 <Soundbite>
 "Let me do some quick math. 200 million daily users posting twice a day is 400 million writes, divided by about 100,000 seconds is 4,000 writes per second. At 100 reads per write, that's 400,000 reads per second, so we definitely need a caching layer in front of the database. Storage is about 400 GB a day, roughly 2 petabytes over 5 years with replication, so we'll need to shard."
 </Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "Your estimate says 500 QPS. Does that change the design?", a: "Hardly: one well-indexed database and a couple of app servers handle that. Say so: “500 QPS fits on a single primary with a replica for failover, so I won't shard.” Estimates matter because they **rule things out**." },
+		{ q: "How do you estimate peak traffic from the average?", a: "Multiply by a **peak factor**, usually 2–3× for daily cycles, 10× or more for events (sales, live matches). State the factor and why." },
+		{ q: "How much storage for 5 years, and what do you leave out?", a: "Daily new data × 365 × 5, then × replication factor (often 3). Mention what you ignored (indexes, metadata, compression) and that it changes the answer by maybe 2×, not 100×." },
+		{ q: "Why round so aggressively?", a: "Interviews test **order of magnitude**, not precision. 86,400 → 100,000 seconds keeps the math in your head and is still within 15%. Being off by 10× is what matters." },
+	]}
+/>
 
 ## Common mistakes
 

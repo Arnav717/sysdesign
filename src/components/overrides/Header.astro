@@ -1,0 +1,117 @@
+---
+import Search from 'virtual:starlight/components/Search';
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+
+const links = [
+	{ label: 'Start here', href: '/start/introduction/', match: '/start/' },
+	{ label: 'High-Level Design', href: '/hld/', match: '/hld/' },
+	{ label: 'Low-Level Design', href: '/lld/', match: '/lld/' },
+	{ label: 'Playground', href: '/playground/', match: '/playground/' },
+];
+const path = Astro.url.pathname;
+---
+
+<div class="sd-header">
+	<div class="left">
+		<div class="title-wrapper"><SiteTitle /></div>
+		<nav class="tracks" aria-label="Tracks">
+			{links.map((l) => (
+				<a href={l.href} aria-current={path.startsWith(l.match) ? 'page' : undefined}>{l.label}</a>
+			))}
+		</nav>
+	</div>
+	<div class="right print:hidden">
+		<Search />
+		<div class="social"><SocialIcons /></div>
+	</div>
+</div>
+
+<script>
+	import { paintSidebar } from '../../lib/progress';
+	paintSidebar();
+	window.addEventListener('sd-progress', () => paintSidebar());
+	// Another tab finished a lesson.
+	window.addEventListener('storage', (e) => e.key === 'sd-progress-v1' && paintSidebar());
+
+	// Scrollbars stay invisible until something scrolls, then fade after a pause.
+	const timers = new WeakMap<Element, number>();
+	addEventListener(
+		'scroll',
+		(e) => {
+			const el = e.target === document ? document.documentElement : (e.target as Element);
+			if (!(el instanceof Element)) return;
+			el.classList.add('sd-scrolling');
+			clearTimeout(timers.get(el));
+			timers.set(el, window.setTimeout(() => el.classList.remove('sd-scrolling'), 900));
+		},
+		{ capture: true, passive: true },
+	);
+</script>
+
+<style>
+	.sd-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		height: 100%;
+	}
+	.left {
+		display: flex;
+		align-items: center;
+		gap: 1.75rem;
+		min-width: 0;
+	}
+	.title-wrapper {
+		display: flex;
+		overflow: clip;
+		padding: 0.25rem;
+		margin: -0.25rem;
+		min-width: 0;
+	}
+	.tracks {
+		display: none;
+		align-items: center;
+		gap: 0.25rem;
+	}
+	.tracks a {
+		font-size: 0.875rem;
+		color: var(--sd-dim);
+		text-decoration: none;
+		padding: 0.375rem 0.625rem;
+		border-radius: 6px;
+		transition: color 0.12s var(--sd-ease), background-color 0.12s var(--sd-ease);
+	}
+	.tracks a:hover {
+		color: var(--sd-white);
+		background: var(--sd-panel-2);
+	}
+	.tracks a[aria-current='page'] {
+		color: var(--sd-white);
+	}
+	.right {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+	.social {
+		display: none;
+		align-items: center;
+	}
+	.social :global(a) {
+		color: var(--sd-dim);
+		padding: 0.375rem;
+		border-radius: 6px;
+	}
+	.social :global(a:hover) {
+		color: var(--sd-white);
+		background: var(--sd-panel-2);
+	}
+	@media (min-width: 50rem) {
+		.tracks,
+		.social {
+			display: flex;
+		}
+	}
+</style>

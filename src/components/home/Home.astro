@@ -1,0 +1,351 @@
+---
+import { getCollection, type CollectionEntry } from 'astro:content';
+import { HLD_MODULES } from '../../data/hld-modules.mjs';
+
+type Lesson = CollectionEntry<'docs'>;
+
+const all = await getCollection('docs');
+const GROUP_RANK: Record<string, number> = { foundations: 0, 'building-blocks': 1, problems: 2 };
+
+const HLD_ORDER = HLD_MODULES.flatMap((m) => m.lessons);
+
+function lessonsOf(prefix: string): Lesson[] {
+	if (prefix === 'hld') {
+		return HLD_ORDER.map((id) => all.find((e) => e.id === id)).filter((e): e is Lesson => Boolean(e?.data.minutes));
+	}
+	return all
+		.filter((e) => e.id.startsWith(prefix + '/') && e.data.minutes)
+		.sort((a, b) => {
+			const ga = GROUP_RANK[a.id.split('/')[1]] ?? 0;
+			const gb = GROUP_RANK[b.id.split('/')[1]] ?? 0;
+			return ga - gb || (a.data.sidebar.order ?? 99) - (b.data.sidebar.order ?? 99);
+		});
+}
+
+const tracks = [
+	{
+		id: 'start',
+		name: 'Start here',
+		href: '/start/introduction/',
+		blurb: 'What the rounds look like, what interviewers score, and how to use this course.',
+		next: 'Study plans for 2, 4 and 8 weeks.',
+	},
+	{
+		id: 'hld',
+		name: 'High-Level Design',
+		href: '/hld/',
+		blurb: 'How big systems are split into parts: servers, databases, caches, queues. The “Design YouTube” round.',
+		next: 'Distributed systems (Raft, locks, sagas), architecture, then full problems: URL shortener, chat, BookMyShow.',
+	},
+	{
+		id: 'lld',
+		name: 'Low-Level Design',
+		href: '/lld/',
+		blurb: 'How the code inside one service is shaped: classes, interfaces, patterns. The “Design a parking lot” round.',
+		next: 'SOLID, UML, design patterns, then full problems with code.',
+	},
+].map((t) => ({ ...t, lessons: lessonsOf(t.id) }));
+
+const href = (e: Lesson) => `/${e.id}/`;
+/** Long tracks show the first few lessons on the home page, then a link to the rest. */
+const SHOWN = 6;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+const method = [
+	{ title: 'Plain words first', body: 'Each idea starts as an everyday picture. Jargon comes after you already get it.' },
+	{ title: 'Step-through animations', body: 'Follow one request hop by hop, forward and back, at your own pace.' },
+	{ title: 'Models you can poke', body: 'Spin a hash ring in 3D, break a cache on purpose, run the numbers yourself.' },
+	{ title: 'Interview-ready endings', body: 'What to say out loud, common mistakes, and a short quiz to check yourself.' },
+];
+---
+
+<div class="home not-content">
+	<a class="resume" data-resume hidden href="/">
+		<span class="resume-label">Continue where you left off</span>
+		<span class="resume-title" data-resume-title></span>
+		<span class="resume-meta" data-resume-meta></span>
+	</a>
+	<section>
+		<header class="sec-head">
+			<h2>Tracks</h2>
+			<p>Read them in order, or jump to the round you have next.</p>
+		</header>
+		<div class="tracks">
+			{tracks.map((t) => (
+				<article class="track">
+					<div class="track-head">
+						<h3><a href={t.href}>{t.name}</a></h3>
+						<p>{t.blurb}</p>
+					</div>
+					<ol class="lessons">
+						{t.lessons.slice(0, SHOWN).map((e, i) => (
+							<li>
+								<a href={href(e)}>
+									<span class="idx">{pad(i + 1)}</span>
+									<span class="name">{e.data.title}</span>
+									<span class="min">{e.data.minutes} min</span>
+								</a>
+							</li>
+						))}
+						{t.lessons.length > SHOWN && (
+							<li>
+								<a href={t.href} class="more">
+									<span class="idx">+{t.lessons.length - SHOWN}</span>
+									<span class="name">more lessons in this track</span>
+									<span class="min">{t.lessons.slice(SHOWN).reduce((n, e) => n + (e.data.minutes ?? 0), 0)} min</span>
+								</a>
+							</li>
+						)}
+					</ol>
+					<p class="next"><span>Next up</span> {t.next}</p>
+					<p class="track-progress" data-track-progress={t.id} data-paths={JSON.stringify(t.lessons.map(href))} hidden></p>
+				</article>
+			))}
+		</div>
+	</section>
+
+	<section>
+		<header class="sec-head">
+			<h2>How a lesson works</h2>
+			<p>Every page follows the same shape, so you always know where you are.</p>
+		</header>
+		<div class="method">
+			{method.map((m) => (
+				<div class="step">
+					<h3>{m.title}</h3>
+					<p>{m.body}</p>
+				</div>
+			))}
+		</div>
+	</section>
+</div>
+
+<script>
+	import { load } from '../../lib/progress';
+
+	const { done, last } = load();
+	const resume = document.querySelector<HTMLAnchorElement>('[data-resume]');
+	if (resume && last && !done[last.path]) {
+		resume.href = last.path;
+		resume.querySelector('[data-resume-title]')!.textContent = last.title;
+		const n = Object.keys(done).length;
+		resume.querySelector('[data-resume-meta]')!.textContent = n ? `${n} lesson${n > 1 ? 's' : ''} completed` : 'Not finished yet';
+		resume.hidden = false;
+	}
+	document.querySelectorAll<HTMLElement>('[data-track-progress]').forEach((el) => {
+		const paths: string[] = JSON.parse(el.dataset.paths || '[]');
+		const k = paths.filter((p) => done[p]).length;
+		if (!k) return;
+		el.textContent = `${k} of ${paths.length} lessons completed`;
+		el.hidden = false;
+	});
+</script>
+
+<style>
+	.resume {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.2rem 1rem;
+		margin-bottom: -2.5rem;
+		padding: 1rem 1.25rem;
+		border: 1px solid var(--sd-line);
+		border-radius: 12px;
+		background: var(--sd-panel);
+		text-decoration: none;
+		transition: border-color 0.15s var(--sd-ease);
+	}
+	.resume[hidden] {
+		display: none;
+	}
+	.resume:hover {
+		border-color: var(--sd-line-strong);
+	}
+	.resume-label {
+		grid-column: 1 / -1;
+		font-size: 0.75rem;
+		color: var(--sd-faint);
+	}
+	.resume-title {
+		color: var(--sd-white);
+		font-weight: 500;
+	}
+	.resume-title::after {
+		content: ' →';
+		color: var(--sd-faint);
+	}
+	.resume-meta {
+		font-size: 0.8125rem;
+		color: var(--sd-dim);
+	}
+	.track-progress {
+		margin: 0;
+		padding: 0 1.5rem 1.25rem;
+		font-size: 0.8125rem;
+		color: var(--sd-green);
+	}
+	.track-progress[hidden] {
+		display: none;
+	}
+	.home {
+		margin-top: 4.5rem;
+		display: grid;
+		gap: 4.5rem;
+	}
+	.sec-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.25rem 2rem;
+		margin-bottom: 1.25rem;
+	}
+	.sec-head h2 {
+		margin: 0;
+		font-size: 1.5rem;
+		font-weight: 600;
+		letter-spacing: -0.03em;
+		color: var(--sd-white);
+	}
+	.sec-head p {
+		margin: 0;
+		font-size: 0.9375rem;
+		color: var(--sd-dim);
+	}
+
+	/* Shared-border grids: cells split by 1px lines, one outer frame. */
+	.tracks,
+	.method {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 1px;
+		background: var(--sd-line);
+		border: 1px solid var(--sd-line);
+		border-radius: 12px;
+		overflow: hidden;
+	}
+	.track,
+	.step {
+		background: var(--sd-bg);
+	}
+
+	.track {
+		display: flex;
+		flex-direction: column;
+	}
+	.track-head {
+		padding: 1.5rem 1.5rem 1.25rem;
+	}
+	.track h3 {
+		margin: 0;
+		font-size: 1.0625rem;
+		font-weight: 600;
+		letter-spacing: -0.015em;
+	}
+	.track h3 a {
+		color: var(--sd-white);
+		text-decoration: none;
+	}
+	.track h3 a::after {
+		content: ' →';
+		color: var(--sd-faint);
+		transition: color 0.15s var(--sd-ease);
+	}
+	.track h3 a:hover::after {
+		color: var(--sd-white);
+	}
+	.track-head p {
+		margin: 0.5rem 0 0;
+		font-size: 0.875rem;
+		line-height: 1.55;
+		color: var(--sd-dim);
+	}
+	.lessons {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--sd-line);
+	}
+	.lessons li + li {
+		border-top: 1px solid var(--sd-line);
+	}
+	.lessons a {
+		display: grid;
+		grid-template-columns: 1.75rem 1fr auto;
+		align-items: baseline;
+		gap: 0.5rem;
+		padding: 0.75rem 1.5rem;
+		text-decoration: none;
+		transition: background-color 0.12s var(--sd-ease);
+	}
+	.lessons a:hover {
+		background: var(--sd-panel);
+	}
+	.idx,
+	.min {
+		font-family: var(--sl-font-mono);
+		font-size: 0.75rem;
+		color: var(--sd-faint);
+	}
+	.name {
+		font-size: 0.9375rem;
+		color: var(--sd-text);
+	}
+	.more .name {
+		color: var(--sd-dim);
+	}
+	.lessons a:hover .name {
+		color: var(--sd-white);
+	}
+	.next {
+		margin: auto 0 0;
+		padding: 1rem 1.5rem 1.25rem;
+		border-top: 1px dashed var(--sd-line);
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		color: var(--sd-faint);
+	}
+	.next span {
+		color: var(--sd-dim);
+		font-weight: 500;
+		margin-inline-end: 0.25rem;
+	}
+
+	.step {
+		padding: 1.5rem;
+	}
+	.step h3 {
+		margin: 0;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		color: var(--sd-white);
+	}
+	.step p {
+		margin: 0.5rem 0 0;
+		font-size: 0.875rem;
+		line-height: 1.55;
+		color: var(--sd-dim);
+	}
+
+	@media (min-width: 45rem) {
+		.method {
+			grid-template-columns: repeat(2, 1fr);
+		}
+	}
+	@media (min-width: 60rem) {
+		.tracks {
+			grid-template-columns: repeat(3, 1fr);
+			grid-template-rows: auto 1fr auto;
+		}
+		.track {
+			display: grid;
+			grid-row: span 3;
+			grid-template-rows: subgrid;
+		}
+		.lessons {
+			align-self: start;
+		}
+		.method {
+			grid-template-columns: repeat(4, 1fr);
+		}
+	}
+</style>

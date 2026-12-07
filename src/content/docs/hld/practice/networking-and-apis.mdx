@@ -1,0 +1,25 @@
+---
+title: 'Practice: Networking and APIs'
+description: 'Latency maths, protocol choices and API design questions, checked as you answer.'
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Lessons: [networking basics](/hld/foundations/networking/), [APIs and real-time updates](/hld/foundations/apis/).
+
+<Practice
+	client:visible
+	title="Networking and APIs · 8 questions"
+	items={[
+		{ type: 'number', q: 'A user in Mumbai opens a **new HTTPS connection** (TCP + TLS 1.3) to a server with a **200 ms** round trip. At minimum, how long until the first byte of the response arrives?', unit: 'ms', answer: 600, tolerance: 0.2, hint: 'Count round trips: TCP handshake, TLS handshake, then the request itself.', explain: '1 RTT for TCP + 1 RTT for TLS 1.3 + 1 RTT for the request = 3 × 200 ms. This is why CDNs terminate connections near the user.' },
+		{ type: 'number', q: 'Same user, same server, but over **HTTP/3 (QUIC)** on a first visit. Minimum time to the first response byte?', unit: 'ms', answer: 400, tolerance: 0.2, explain: 'QUIC combines the transport and TLS handshakes into 1 RTT, plus 1 RTT for the request. On a repeat visit, 0-RTT can cut it to ~200 ms.' },
+		{ type: 'choice', q: 'Live cricket scores must reach **10 million** viewers within a few seconds. Viewers never send anything back. Best fit?', options: ['Short polling every second', 'Server-Sent Events', 'WebSockets', 'Webhooks'], answer: 1, explain: 'One-way pushes over plain HTTP, with automatic reconnect. WebSockets also work but add two-way machinery you do not need.' },
+		{ type: 'choice', q: 'An infinite feed where new posts arrive constantly. Which pagination?', options: ['Offset: `?page=7`', 'Cursor: `?after=post_812`', 'Return everything at once', 'Random sampling'], answer: 1, explain: 'Cursors stay stable when new items arrive and use the index directly; deep offsets get slow and show duplicates.' },
+		{ type: 'choice', q: 'Two of your own backend services exchange **50,000 small calls per second**. Which API style?', options: ['REST with JSON', 'gRPC', 'GraphQL', 'SOAP'], answer: 1, explain: 'gRPC uses compact binary messages over HTTP/2 with generated clients: fast and strictly typed between services you control.' },
+		{ type: 'choice', q: 'You move your service to new servers and update DNS. Some users still reach the old servers an hour later. Why?', options: ['DNS is broken', 'Resolvers and clients cached the old record (TTL)', 'TCP keeps old IPs', 'TLS certificates pin IPs'], answer: 1, explain: 'DNS answers are cached for their TTL, and some resolvers keep them longer. Lower the TTL well before a move, or fail over behind a stable IP.' },
+		{ type: 'choice', q: 'A mobile app retries `POST /orders` after a timeout. How do you prevent a double order?', options: ['Use PUT instead', 'Client sends an idempotency key; server returns the stored result on repeats', 'Disable retries', 'Use GraphQL'], answer: 1, explain: 'The key lets the server recognise the retry and return the first result instead of creating a second order.' },
+		{ type: 'design', q: 'Design the **REST API for a food-ordering app’s cart and checkout** (add items, change quantity, place order, track status).', points: ['Resource-oriented paths: `/carts/{id}/items`, `/orders`, `/orders/{id}`', 'Correct verbs: POST to add, PATCH/PUT to change quantity, DELETE to remove', 'Place order is `POST /orders` with an **idempotency key**', 'Prices computed on the server, never trusted from the client', 'Order status via polling with sensible intervals, or SSE/WebSocket for live tracking', 'Auth via token; the user ID comes from the token, not the URL body', 'Cursor pagination for order history'] },
+	]}
+/>

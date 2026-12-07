@@ -1,0 +1,197 @@
+---
+import { getCollection } from 'astro:content';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+
+const lessons = (await getCollection('docs')).filter((e) => e.data.minutes && e.id.split('/').length > 2);
+const hours = Math.round(lessons.reduce((n, e) => n + (e.data.minutes ?? 0), 0) / 6) / 10;
+---
+
+<section class="hero not-content">
+	<div class="copy">
+		<h1 id="_top" data-page-title set:html={title} />
+		{tagline && <p class="tagline" set:html={tagline} />}
+		{actions.length > 0 && (
+			<div class="actions">
+				{actions.map(({ link, text, variant }) => (
+					<a class:list={['btn', variant === 'minimal' || variant === 'secondary' ? 'secondary' : 'primary']} href={link}>
+						{text}
+					</a>
+				))}
+			</div>
+		)}
+		<p class="stats">
+			<span>{lessons.length} lessons</span>
+			<span>{hours} hours of material</span>
+			<span>Free, no sign-up</span>
+		</p>
+	</div>
+
+	<div class="diagram" aria-hidden="true">
+		<svg viewBox="0 0 440 300" role="presentation">
+			<g class="wires">
+				<path d="M90 150 H130" />
+				<path d="M210 150 H230 M230 80 V220 M230 80 H250 M230 150 H250 M230 220 H250" />
+				<path d="M330 80 H345 M330 150 H345 M330 220 H345 M345 80 V220 M345 110 H360 M345 200 H360" />
+			</g>
+			<g class="packets">
+				<circle r="2.5"><animateMotion dur="3.6s" repeatCount="indefinite" path="M90 150 H230 V80 H345 V110 H366" /></circle>
+				<circle r="2.5"><animateMotion dur="3.6s" begin="-1.2s" repeatCount="indefinite" path="M90 150 H345 V200 H366" /></circle>
+				<circle r="2.5"><animateMotion dur="3.6s" begin="-2.4s" repeatCount="indefinite" path="M90 150 H230 V220 H345 V110 H366" /></circle>
+			</g>
+			<g class="nodes">
+				<rect x="10" y="130" width="80" height="40" rx="6" />
+				<rect x="130" y="130" width="80" height="40" rx="6" />
+				<rect x="250" y="60" width="80" height="40" rx="6" />
+				<rect x="250" y="130" width="80" height="40" rx="6" />
+				<rect x="250" y="200" width="80" height="40" rx="6" />
+				<rect x="360" y="90" width="70" height="40" rx="6" />
+				<rect x="360" y="180" width="70" height="40" rx="6" />
+			</g>
+			<g class="labels">
+				<text x="50" y="154">client</text>
+				<text x="170" y="154">lb</text>
+				<text x="290" y="84">app-1</text>
+				<text x="290" y="154">app-2</text>
+				<text x="290" y="224">app-3</text>
+				<text x="395" y="114">cache</text>
+				<text x="395" y="204">db</text>
+			</g>
+			<g class="notes">
+				<text x="10" y="284">p99 &lt; 200 ms</text>
+				<text x="430" y="284" text-anchor="end">hit ratio 0.94</text>
+			</g>
+		</svg>
+	</div>
+</section>
+
+<style>
+	.hero {
+		display: grid;
+		grid-template-columns: 1fr;
+		border: 1px solid var(--sd-line);
+		border-radius: 12px;
+		overflow: hidden;
+		margin-top: 1rem;
+	}
+	.copy {
+		padding: 2.5rem 1.5rem;
+	}
+	h1 {
+		margin: 0;
+		font-size: clamp(2.25rem, 1.5rem + 3vw, 3.5rem);
+		font-weight: 600;
+		line-height: 1.05;
+		letter-spacing: -0.045em;
+		color: var(--sd-white);
+		max-width: 14ch;
+	}
+	.tagline {
+		margin: 1.25rem 0 0;
+		max-width: 34rem;
+		font-size: 1.0625rem;
+		line-height: 1.6;
+		color: var(--sd-dim);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.625rem;
+		margin-top: 2rem;
+	}
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		height: 2.5rem;
+		padding: 0 1rem;
+		border-radius: 6px;
+		border: 1px solid var(--sd-line-strong);
+		font-size: 0.875rem;
+		font-weight: 500;
+		text-decoration: none;
+		color: var(--sd-white);
+		background: var(--sd-bg);
+		transition: background-color 0.15s var(--sd-ease), border-color 0.15s var(--sd-ease);
+	}
+	.btn:hover {
+		background: var(--sd-panel-2);
+		border-color: #4d4d4d;
+	}
+	.btn.primary {
+		background: var(--sd-white);
+		border-color: var(--sd-white);
+		color: var(--sd-bg);
+	}
+	.btn.primary:hover {
+		background: #cfcfcf;
+		border-color: #cfcfcf;
+	}
+	.stats {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
+		margin: 2rem 0 0;
+		font-size: 0.8125rem;
+		color: var(--sd-faint);
+	}
+	.diagram {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 2rem 1.5rem;
+		border-top: 1px solid var(--sd-line);
+		background-color: var(--sd-panel);
+		background-image: radial-gradient(circle, #222 1px, transparent 1px);
+		background-size: 16px 16px;
+		background-position: 8px 8px;
+	}
+	svg {
+		width: 100%;
+		max-width: 30rem;
+		height: auto;
+		overflow: visible;
+	}
+	.wires path {
+		fill: none;
+		stroke: #3d3d3d;
+		stroke-width: 1;
+	}
+	.packets circle {
+		fill: var(--sd-white);
+	}
+	.nodes rect {
+		fill: var(--sd-bg);
+		stroke: #4d4d4d;
+		stroke-width: 1;
+	}
+	.labels text {
+		font-family: var(--sl-font-mono);
+		font-size: 11px;
+		fill: var(--sd-text);
+		text-anchor: middle;
+	}
+	.notes text {
+		font-family: var(--sl-font-mono);
+		font-size: 10px;
+		fill: var(--sd-faint);
+	}
+
+	@media (min-width: 60rem) {
+		.hero {
+			grid-template-columns: 1.1fr 1fr;
+		}
+		.copy {
+			padding: 4.5rem 3rem;
+		}
+		.diagram {
+			border-top: 0;
+			border-inline-start: 1px solid var(--sd-line);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.packets {
+			display: none;
+		}
+	}
+</style>

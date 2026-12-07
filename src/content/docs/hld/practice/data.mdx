@@ -1,0 +1,25 @@
+---
+title: 'Practice: Databases and scaling data'
+description: 'Shards, quorums, consistent hashing and consistency choices, checked as you answer.'
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Lessons: [databases](/hld/building-blocks/databases/), [replication](/hld/building-blocks/replication/), [sharding](/hld/building-blocks/sharding/), [consistent hashing](/hld/building-blocks/consistent-hashing/), [consistency and CAP](/hld/building-blocks/consistency-and-cap/).
+
+<Practice
+	client:visible
+	title="Databases and scaling data · 8 questions"
+	items={[
+		{ type: 'number', q: 'You have **4 TB** of data. Each shard runs on a **1 TB** disk, and you want shards at most **half full** to leave room to grow. How many shards?', unit: 'shards', answer: 8, tolerance: 0.15, explain: '4 TB ÷ 0.5 TB = 8 shards. Teams often start with more logical partitions (say 64) mapped onto 8 machines, so future moves are cheap.' },
+		{ type: 'number', q: 'A cache cluster has **10 nodes** and uses `hash(key) % N`. You add an 11th node. Roughly what percentage of keys now map to a different node?', unit: '%', answer: 91, tolerance: 0.1, explain: 'Only keys where hash % 10 equals hash % 11 stay put, about 1 in 11. So ~91% move, and the cache is effectively emptied.' },
+		{ type: 'number', q: 'Same cluster, but with **consistent hashing**. Adding the 11th node moves roughly what percentage of keys?', unit: '%', answer: 9, tolerance: 0.25, explain: 'The new node takes about 1/11 of the ring, so ~9% of keys move. That is the whole point of consistent hashing.' },
+		{ type: 'choice', q: 'N = 3 replicas and writes wait for W = 2. What is the smallest R that guarantees reads see the latest write?', options: ['R = 1', 'R = 2', 'R = 3', 'Impossible with N = 3'], answer: 1, explain: 'You need R + W > N, so R ≥ 2. Then every read set overlaps every write set in at least one replica.' },
+		{ type: 'choice', q: 'Best shard key for a chat app’s **messages** table?', options: ['message_id (random)', 'created_at', 'conversation_id', 'sender country'], answer: 2, explain: 'The main query is “latest messages in this conversation”, so keeping a conversation on one shard makes it a single-shard read. Time-based keys make one shard hot.' },
+		{ type: 'choice', q: 'Users edit their bio and, on refresh, sometimes see the old one. Reads go to async replicas. Cheapest fix?', options: ['Make all replication synchronous', 'Route a user’s reads to the leader for a short time after they write', 'Remove the cache', 'Switch to NoSQL'], answer: 1, explain: 'That gives read-your-own-writes for the writer without slowing every write in the system.' },
+		{ type: 'choice', q: 'Two people try to book the last seat at the same moment. Which approach prevents a double booking?', options: ['Check availability in the app, then insert', '`UPDATE seats SET user = ? WHERE id = ? AND user IS NULL` and check rows affected', 'Read from a replica first', 'Cache seat status in Redis with a TTL'], answer: 1, explain: 'The conditional update is atomic in the database: only one request can change the row. Check-then-insert in the app has a race.' },
+		{ type: 'design', q: 'Design the data layer for a **URL shortener**: 100M new links a month, 10B redirects a month, links never change.', points: ['Read-heavy (~100:1): cache hot links (Redis) in front of the store', 'Simple key → URL lookups suit a key-value or wide-column store, or sharded SQL', 'Shard by the short code (hash), so load spreads evenly', 'Storage estimate: 100M × ~500 B ≈ 50 GB a month, ~3 TB over 5 years', 'Replication for availability; replicas can serve reads (links never change, so lag is harmless)', 'Unique code generation without collisions (counter ranges or Snowflake + base62)'] },
+	]}
+/>

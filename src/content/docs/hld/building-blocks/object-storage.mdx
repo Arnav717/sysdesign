@@ -1,0 +1,149 @@
+---
+title: Object storage and large files
+description: Where photos, videos and documents live. Blob vs database, how S3-style storage works, pre-signed URLs, multipart and resumable uploads, deduplication, processing pipelines and storage classes.
+sidebar:
+  order: 13
+minutes: 11
+difficulty: intermediate
+priority: must-know
+companies: [Amazon, Google, Dropbox, Meta, Netflix, Hotstar, Zomato]
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+Instagram photos, YouTube videos, Dropbox files, restaurant menu PDFs, chat attachments: these are **blobs** (binary large objects). They're big (KBs to GBs), written once, read many times, and almost never edited in place.
+
+They don't belong in your database. Put a 20 MB video in a Postgres row and every backup, replica and query that touches that table now drags it along. Instead, blobs go to **object storage** (Amazon S3, Google Cloud Storage, Azure Blob Storage, Cloudflare R2, or MinIO when self-hosted), and the database keeps only **metadata**: who owns it, its size, and its key.
+
+```text
+photos table (Postgres)                         object storage
+id      owner   key                     size     key → bytes
+p_9182  u_42    photos/u_42/p_9182.jpg  2.4 MB   photos/u_42/p_9182.jpg → ▓▓▓▓▓▓…
+```
+
+## How object storage works
+
+- **Buckets and keys:** a bucket is a namespace; inside it, each object has a **key** (looks like a path, `photos/u_42/p_9182.jpg`, but it's just a string, not a real folder tree).
+- **Whole-object operations:** `PUT` (upload), `GET` (download, also byte ranges), `DELETE`, `LIST` by prefix. No editing the middle of an object; you overwrite it.
+- **Huge and cheap:** effectively unlimited capacity, priced per GB-month plus requests and egress.
+- **Durable:** S3 is designed for 99.999999999% ("eleven nines") durability, by storing data across several data centers with **replication** or **erasure coding** (splitting data into chunks plus parity chunks, so lost pieces can be rebuilt, using far less space than three full copies).
+- **Not a filesystem:** higher latency per request (tens of ms), and no locks or appends. Fine for blobs, wrong for a database.
+
+## Uploading: don't proxy bytes through your servers
+
+The naive design has clients upload the file to your API server, which then uploads it to S3. That doubles bandwidth, ties up app servers for the whole slow upload, and caps file size at what your servers handle.
+
+Instead, use a **pre-signed URL**: a temporary URL, signed by your server, that lets the client upload **directly** to object storage, for one specific key, for a few minutes.
+
+<FlowAnimation
+	client:visible
+	title="Direct upload with a pre-signed URL"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'c', label: 'Phone', x: 80, y: 135, kind: 'client' },
+		{ id: 'api', label: 'Upload API', x: 300, y: 50, kind: 'server' },
+		{ id: 'db', label: 'Metadata DB', x: 560, y: 50, kind: 'db' },
+		{ id: 's3', label: 'Object storage', x: 300, y: 220, kind: 'cdn', w: 140 },
+		{ id: 'q', label: 'Queue', sub: 'events', x: 560, y: 220, kind: 'queue' },
+	]}
+	edges={[['c', 'api'], ['api', 'db'], ['c', 's3'], ['s3', 'q'], ['q', 'db']]}
+	steps={[
+		{ caption: 'The app asks for permission to upload: file type and size, no bytes yet.', from: 'c', to: 'api', label: 'POST /uploads {jpeg, 2.4MB}' },
+		{ caption: 'The API checks auth and quota, creates a metadata row with status "pending", and picks the key.', from: 'api', to: 'db', tone: 'amber', label: 'INSERT p_9182 pending' },
+		{ caption: 'It returns a pre-signed URL: valid only for this key, this size and content type, for 10 minutes.', from: 'api', to: 'c', tone: 'green', label: 'presigned PUT url' },
+		{ caption: 'The app uploads the bytes straight to object storage. Your servers never touch them.', from: 'c', to: 's3', label: 'PUT 2.4MB' },
+		{ caption: 'Object storage emits an "object created" event (S3 event notification) to a queue.', from: 's3', to: 'q', tone: 'violet', label: 'ObjectCreated' },
+		{ caption: 'A worker marks the upload complete and kicks off processing: thumbnails, virus scan, transcoding.', from: 'q', to: 'db', tone: 'green', label: 'p_9182 → ready' },
+	]}
+/>
+
+Downloads work the same way: serve public files through a [CDN](/hld/building-blocks/cdn/), and private files through **short-lived pre-signed GET URLs** (or signed CDN URLs/cookies).
+
+## Large files: multipart and resumable uploads
+
+A 4 GB video over a mobile connection will fail partway. Restarting from zero is unacceptable.
+
+**Multipart upload** splits the file into parts (say 8–16 MB each):
+
+1. Start an upload → get an upload ID.
+2. Upload parts **in parallel**, each with its own pre-signed URL. Each part returns a checksum (ETag).
+3. A failed part is retried **alone**.
+4. "Complete" with the list of parts; storage stitches them into one object.
+
+To **resume** after the app is killed, the client stores the upload ID and asks which parts already arrived. Protocols like **tus** standardise this.
+
+## Deduplication and chunking (the Dropbox trick)
+
+File-sync products split files into **chunks** (e.g. 4 MB) and name each chunk by the **hash of its content** (SHA-256):
+
+- **Upload only what changed:** edit one page of a 200 MB PDF and only the affected chunks are new; the rest already exist.
+- **Deduplicate across users:** a chunk with the same hash is stored once, no matter how many people upload the same file.
+- **Integrity:** the hash verifies the chunk wasn't corrupted.
+
+The file itself becomes a **manifest**: an ordered list of chunk hashes, stored as metadata.
+
+## Processing pipelines
+
+Uploads usually trigger work: thumbnails at several sizes, video transcoding into multiple resolutions and HLS segments, virus scanning, content moderation, OCR, text extraction for search.
+
+Do it **asynchronously**: upload event → [queue](/hld/building-blocks/message-queues/) → workers → results written back as new objects + metadata updates. Make workers **idempotent** (events can repeat), and show the user a "processing" state in the meantime.
+
+## Storage classes and lifecycle
+
+Most blobs are hot for days and cold forever after. Object stores offer cheaper tiers with slower or costlier access:
+
+| Tier (S3 names) | Use for | Trade-off |
+|---|---|---|
+| Standard | Recently uploaded, frequently read | Most expensive storage |
+| Infrequent Access | Older photos, backups read sometimes | Cheaper storage, per-GB retrieval fee |
+| Glacier / archive | Compliance archives, old logs | Very cheap; retrieval takes minutes to hours |
+
+**Lifecycle rules** move objects automatically ("after 30 days → Infrequent Access; after 1 year → archive") and delete temporary files (abandoned multipart uploads, expired exports).
+
+<Soundbite>
+"Photos and videos go to S3; Postgres keeps only metadata and the object key. Clients get a pre-signed URL and upload directly, using multipart uploads for anything over 10 MB so they can resume. An S3 event puts a message on a queue, and workers generate thumbnails and transcode video into HLS segments. Reads go through the CDN, with signed URLs for private content, and lifecycle rules move old media to cheaper storage."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "Why not store uploaded files in the database?", a: "Large blobs bloat the DB, slow backups and replication, and waste expensive storage and memory. Put the bytes in **object storage** and keep only metadata and the object key in the DB." },
+		{ q: "How does a user upload a 5 GB video reliably?", a: "The client asks your API for **pre-signed multipart upload URLs**, uploads parts directly to storage in parallel, retries only failed parts, then calls complete. Your servers never handle the bytes." },
+		{ q: "How do you know when the upload finished so processing can start?", a: "Use the storage **event notification** (object created) to a queue, or have the client call your API after completion; then a worker validates, transcodes and updates the metadata status." },
+		{ q: "How do you avoid storing the same file twice?", a: "**Content-addressed** storage: hash each file or chunk and store it under its hash. Before uploading, check if the hash exists. Dropbox-style sync does this per chunk." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Storing blobs in the database.**
+- **Uploading through your API servers** instead of pre-signed URLs.
+- **No multipart/resume** for large files on mobile networks.
+- **Public buckets** for private data. Keep buckets private; hand out short-lived signed URLs.
+- **Synchronous processing** (transcoding inside the upload request).
+- **Forgetting cleanup** of pending uploads that never completed.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Where should a 50 MB video and its title live?', options: ['Both in Postgres', 'Video in object storage, title and object key in the database', 'Both in Redis', 'Video in the database, title in S3'], answer: 1, explain: 'Blobs go to object storage; the database keeps small, queryable metadata that points to them.' },
+		{ q: 'Why use pre-signed URLs for uploads?', options: ['They compress files', 'Clients upload directly to storage, so app servers don\'t carry the bytes, with access limited to one key for a short time', 'They make files public', 'They are required by HTTP'], answer: 1, explain: 'Direct uploads save bandwidth and server time, and the signature scopes what the client may do.' },
+		{ q: 'A 3 GB upload fails at 80% on a flaky connection. What design avoids starting over?', options: ['Bigger timeouts', 'Multipart upload: parts are uploaded and retried independently, and the upload can resume', 'Upload through the API server', 'Use UDP'], answer: 1, explain: 'Only the failed parts are retried; completed parts are kept.' },
+		{ q: 'How does content-hash chunking help a file-sync service?', options: ['It encrypts files', 'Only changed chunks are uploaded, and identical chunks are stored once across all users', 'It makes downloads public', 'It avoids metadata'], answer: 1, explain: 'Chunks named by their hash dedupe automatically, and small edits only produce a few new chunks.' },
+	]}
+/>
+
+<Takeaways>
+- **Blobs → object storage; metadata → database.** Object storage is cheap, huge and very durable (replication / erasure coding), but whole-object and higher-latency.
+- Upload and download **directly** with **pre-signed URLs**; serve through a **CDN**.
+- Large files: **multipart, parallel, resumable** uploads.
+- **Content-hash chunking** gives delta uploads and deduplication (Dropbox).
+- Process uploads **asynchronously** via events and idempotent workers.
+- Use **storage classes and lifecycle rules** to cut cost.
+</Takeaways>

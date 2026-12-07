@@ -1,0 +1,25 @@
+---
+title: 'Practice: Traffic and caching'
+description: 'Hit-ratio maths, load balancing and cache failure scenarios, checked as you answer.'
+sidebar:
+  label: Practice
+---
+
+import Practice from '../../../../components/viz/Practice.tsx';
+
+Lessons: [load balancing](/hld/building-blocks/load-balancing/), [caching patterns](/hld/building-blocks/caching/), [eviction and invalidation](/hld/building-blocks/cache-eviction-and-invalidation/), [CDN](/hld/building-blocks/cdn/).
+
+<Practice
+	client:visible
+	title="Traffic and caching · 8 questions"
+	items={[
+		{ type: 'number', q: 'Cache reads take **1 ms**, database reads **40 ms**. At a **95%** hit ratio, what is the average read time?', unit: 'ms', answer: 2.95, tolerance: 0.15, explain: '0.95 × 1 + 0.05 × 40 = 0.95 + 2 = 2.95 ms. The 5% of misses cost twice as much as all the hits together.' },
+		{ type: 'number', q: 'Without a cache, the database gets **20,000 reads/s**. Add a cache with a **95%** hit ratio. How many reads per second still reach the database?', unit: 'reads/s', answer: 1000, explain: '5% of 20,000 = 1,000. Push the hit ratio to 99% and it drops to 200.' },
+		{ type: 'number', q: '**10 million** users each download **2 MB** of static files a day through a CDN with a **95%** hit ratio. How much does the origin serve per day?', unit: 'TB', answer: 1, explain: '10M × 2 MB = 20 TB/day; 5% misses = 1 TB from the origin. The CDN takes the other 19 TB.' },
+		{ type: 'choice', q: 'Some requests take 10 ms and others take 2 s, and one server keeps overloading under round robin. Which algorithm?', options: ['Random', 'Least connections', 'IP hash', 'Weighted round robin by CPU count'], answer: 1, explain: 'Least connections sends new work to servers with fewer requests in flight, so slow requests naturally steer traffic away.' },
+		{ type: 'choice', q: 'At midnight a sale starts and the cached product page expires. **20,000** requests miss at once and the DB falls over. Best fix?', options: ['Longer TTL on everything', 'One request rebuilds the key while the others wait or get the stale copy', 'Switch to LFU', 'Add read replicas only'], answer: 1, explain: 'That is a stampede. Request coalescing (a lock) or stale-while-revalidate means only one DB query rebuilds the value. Pre-warming before the sale also helps.' },
+		{ type: 'choice', q: 'A seller updates a price. Which cache strategy is safest?', options: ['Update the cache, then the DB', 'Update the DB, then delete the cache key', 'Update the DB, then update the cache key', 'Do nothing; the TTL will expire'], answer: 1, explain: 'Deleting avoids races where an older value overwrites a newer one. The TTL stays as a safety net.' },
+		{ type: 'choice', q: 'You deploy a fix to `main.css`, but users see the old styles for hours. What prevents this next time?', options: ['A shorter browser cache', 'Versioned file names like `main.8c1f.css` referenced from HTML', 'Disabling the CDN', 'Purging the whole CDN every deploy'], answer: 1, explain: 'A new name is a new URL, so caches fetch it immediately, and old files can be cached forever safely.' },
+		{ type: 'design', q: 'Flipkart’s **Big Billion Days** starts at midnight. Design caching for product pages so the database survives the first minute.', points: ['Pre-warm the cache with the sale products before midnight', 'Static assets and images on a CDN with versioned names', 'Cache-aside with TTL **plus jitter**, so keys do not expire together', 'Stampede protection: single rebuilder / stale-while-revalidate', 'Hot keys: local in-process cache for the top products, or replicate the key', 'Price and stock shown from cache, but **checked against the DB at checkout**', 'Rate limiting / queueing in front of the DB as a last line of defence'] },
+	]}
+/>

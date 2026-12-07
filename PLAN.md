@@ -125,6 +125,113 @@ Caveat: company tags come from public interview reports (Blind, Glassdoor, LeetC
 
 ---
 
+## 4.7 HLD curriculum v2 (Dec 2026, after syllabus research)
+
+Research: Hello Interview (core concepts, key technologies, 7 patterns, 32 difficulty-tagged breakdowns), ByteByteGo (31 chapters, problem-first), Grokking (12 building blocks, problems by Basic/Advanced/Expert + AI systems), System Design Primer (free concept index), AlgoMaster (19 modules, 179 short lessons).
+
+What we take as features, written in our own words:
+- **Concept clusters, not micro-lessons.** One 20-35 min lesson per idea family (AlgoMaster splits these into 5-10 short pages).
+- **A Patterns section** (Hello Interview's best idea): reusable interview moves that combine several building blocks.
+- **Problems by difficulty** with prerequisites linked (Grokking/Hello Interview).
+- **Our differentiators:** a simulator or step-through in every concept lesson; plain English first; "say it in the interview" soundbites; India-relevant problems (BookMyShow, Swiggy/Zomato, UPI, Flipkart sale) next to the classics; AI systems.
+
+Track order (✓ = written):
+
+**1. Foundations**: interview framework ✓, estimation + numbers to know ✓, networking ✓, APIs + real-time ✓, scalability and availability basics (SPOF, nines, horizontal vs vertical, stateless).
+
+**2. Building blocks**: load balancing ✓ (sim), caching ✓ (sim), CDN ✓, databases + indexes + transactions ✓, replication ✓ (quorum sim), sharding, consistent hashing ✓ (3D), consistency models + CAP/PACELC, message queues + Kafka + delivery semantics, rate limiting (sim), idempotency + retries + circuit breakers, unique IDs, object storage + large files, search (inverted index), probabilistic structures (Bloom, HLL, count-min), geospatial (geohash, quadtree, S2/H3).
+
+**3. Distributed systems**: consensus, leader election, distributed locks + fencing, clocks (Lamport/vector), gossip; distributed transactions (2PC, saga, outbox); microservices (gateway, discovery, BFF, sidecar, service mesh); event-driven (CDC, CQRS, event sourcing); batch vs stream processing; observability; security (authN/Z, OAuth, JWT, TLS, encryption at rest); deployments (canary, blue-green, feature flags, schema migrations).
+
+**4. Patterns**: scaling reads, scaling writes, contention (bookings, flash sales), real-time fan-out, large files, long-running jobs + workflows, multi-step processes.
+
+**5. Problems**
+- Easy: URL shortener, rate limiter, distributed cache / KV store, notification system, typeahead, unique ID generator.
+- Medium: news feed, chat (WhatsApp), Instagram, YouTube/Hotstar, Dropbox, web crawler, proximity (Yelp), BookMyShow/Ticketmaster, leaderboard + top-K, live comments, job scheduler, metrics + alerting, ad click aggregator, food delivery (Swiggy).
+- Hard: Uber, Google Docs, payment system + UPI-style wallet, flash sale (Big Billion Days), stock exchange, distributed message queue, S3-like storage, Google Maps, LLM serving platform, RAG pipeline.
+
+## 4.8 Format v2 (Dec 2026, after studying AlgoMaster lesson by lesson)
+
+### What AlgoMaster's format actually is
+- 19 modules, 179 items. Each module = 5-14 lessons + an Exercises page. Sidebar shows every lesson.
+- Lessons are NOT short: 11-16 min listed, ~3,000-4,500 words. Granularity comes from splitting topics finer (caching = 8 lessons), not from tiny pages.
+- Lesson template: scenario opener → numbered H2 sections → trade-off tables + "best for / not for" lines → 1-5 embedded simulations → Summary table → 10-question quiz → prev/next. Header: level tag, priority tag (High/Medium/Low), read time, Complete / Notes / Star buttons.
+- Exercises page per module: 5-10 practice problems (calculations, simulations), easy/medium.
+- Premium: header videos, listen mode, AI mock interviews, and full bodies of some advanced lessons (LSM trees, Raft locked).
+- No labelled interview advice inside lessons; interview problems are a separate course.
+- Seen in Chrome:
+  - Their "simulations" are illustrated step-through animations (play, prev/next, scrubber, speed, fullscreen, a caption line). Same idea as our FlowAnimation, with nicer illustrations and controls. Caching Strategies has 5 (one per pattern).
+  - Exercises are LeetCode-style coding problems (editor, test cases, Run/Submit to a server judge), e.g. "Calculate System Availability" as a class to implement.
+  - Many lessons are locked behind premium, including core ones (Cache Invalidation, Cache Stampede, Cache Warming, LSM Trees, Raft).
+  - Chrome around lessons: sidebar module progress counters (0/9), sub-group labels, lock icons, chapter search + filter; right TOC with "N min left"; sticky bottom bar (prev · Notes · Star · Complete · Ask AI · next); a separate 212-item animation library grouped into 23 categories.
+
+### What we adopt
+1. **Modules, ~12-min lessons.** One decision area per lesson (target 1,800-3,000 words). Current 25-35 min lessons split into 2-4 lessons each.
+2. **Fixed template** (below), numbered sections, a scenario opener, a summary table.
+3. **Priority + level tags** on every lesson: `must-know` / `good-to-know` / `deep-dive`, plus beginner/intermediate/advanced. Enables an "interview in 2 weeks" fast path.
+4. **Practice page per module**: calculation questions with numeric answer checking, scenario MCQs, and "design decision" prompts with a reveal-able model answer.
+5. **Progress tracking** (localStorage): Mark complete, sidebar checkmarks, module progress, "continue where you left off" on home.
+6. **Roadmap page**: grid of all lessons with level, priority, minutes; filters.
+7. **Better step-through player**: upgrade FlowAnimation with a scrubber, speed control, fullscreen and keyboard arrows; icon-style nodes (client, server, DB cylinder, cache, queue).
+8. **Reading chrome**: "N min left" in the TOC, a sticky bottom bar (prev · Mark complete · next), module progress counts in the sidebar.
+9. **Playground page**: every simulator and animation in one gallery, grouped by module (our version of their animation library; links back to the lesson).
+10. **Practice without a server**: answers checked in the browser (numbers with tolerance, MCQ, ordering, reveal model answer). Optional later: small JS coding exercises run in a Web Worker.
+
+### What we keep that they don't have
+- Interview layer inside every lesson: "Say it in the interview" + **"Likely follow-ups"** (question → 2-line answer).
+- Patterns + problems in the same track, linked both ways ("Used in: URL shortener, BookMyShow").
+- Everything free, including the lessons they lock (invalidation, stampedes, LSM trees, Raft).
+- India-relevant examples and problems.
+
+### Not adopting (for now)
+Videos, listen mode, AI mock interviews (dropped earlier), notes/bookmarks.
+
+### Lesson template v2
+1. Header: title, level, priority, minutes, asked-at, Mark complete.
+2. Opener: a concrete scenario that breaks without this idea (3-6 sentences).
+3. Numbered H2 sections; each trade-off ends with **Best for / Avoid when**.
+4. 1-3 interactive widgets where behaviour matters.
+5. Comparison table(s).
+6. Say it in the interview + Likely follow-ups.
+7. Common mistakes.
+8. Summary (table or 5 bullets) + quiz (5-8 questions).
+9. Related lessons + Used in problems.
+
+### HLD module map (existing lessons → split)
+| Module | Lessons |
+|---|---|
+| 1. Foundations | Interview framework · Estimation · **Scalability, availability, reliability (new)** · Practice |
+| 2. Networking | DNS (from networking) · TCP, UDP, TLS and HTTP versions (from networking) · Proxies, reverse proxies and API gateways (new) · Practice |
+| 3. APIs and communication | API styles: REST, gRPC, GraphQL + pagination (from apis) · Real-time: polling, SSE, WebSockets, webhooks (from apis) · Auth: sessions, JWT, OAuth, SSO (new) · Practice |
+| 4. Load balancing | Load balancers and algorithms (sim) · Health checks, HA and autoscaling · Practice |
+| 5. Caching | Why caching works + where caches live · Read/write patterns · Eviction (sim) · Invalidation and failure modes · CDN · Practice |
+| 6. Databases | SQL vs NoSQL and database types · Indexes: B-tree vs LSM · Transactions, isolation, locking · Practice |
+| 7. Scaling data | Leader-follower replication, lag, failover · Multi-leader and leaderless quorums (sim) · Sharding strategies · Hot spots, cross-shard queries, resharding · Consistent hashing (3D) · Consistency, CAP, PACELC · Practice |
+| 8. Async messaging | Queues, pub/sub and logs · Kafka in depth · Delivery guarantees, DLQ, outbox · Practice |
+| 9. Reliability | Rate limiting (sim) · Idempotency keys · Timeouts, retries, circuit breakers, bulkheads · Practice |
+| 10. Storage and search | Unique IDs (sim) · Object storage and large files · Search and inverted indexes (sim) · Probabilistic structures (sim) · Geospatial (sim) · Practice |
+| 11. Distributed systems | Failures, partitions, heartbeats, split brain · Clocks and ordering · Consensus: Raft (sim) · Leader election, locks, fencing · Gossip, CRDTs, OT · Distributed transactions: 2PC, saga, outbox · Practice |
+| 12. Architecture | Monolith vs microservices vs serverless · Microservice patterns (gateway, discovery, BFF, sidecar, mesh) · Event-driven, CQRS, event sourcing · Practice |
+| 13. Data pipelines | Batch vs stream · CDC and ETL · Lakes, warehouses, Lambda/Kappa · Practice |
+| 14. Operations | Deployments and feature flags · Observability · Security: TLS, encryption, secrets, RBAC · Practice |
+| 15. Patterns | Scaling reads · Scaling writes · Contention · Real-time fan-out · Large files · Long-running jobs and workflows |
+| 16-18. Problems | Easy · Medium · Hard (list in 4.7) |
+
+URLs: lessons move to `/hld/<module>/<lesson>/`. Every already-published URL gets a redirect in `astro.config.mjs`.
+
+### What was built (Dec 2026)
+- Measured our lessons: 900-2,000 words of prose each, already shorter than AlgoMaster's (3,000+). The old `minutes` values were 2-3x too high; now recomputed (words/200 + 2 min per interactive + 4). So only **caching** was split (patterns and placement / eviction, invalidation and failures). The rest stay whole.
+- Modules are **sidebar groups defined in `src/data/hld-modules.mjs`** (single source for sidebar, roadmap, home, breadcrumbs). Lesson URLs did not change, so no redirects and no lost view counts. New modules get their own folders.
+- 6 modules now: Foundations · Networking and APIs · Traffic and caching · Databases and scaling data · Async and reliability · Specialised storage. Each has a practice page under `/hld/practice/`.
+- Built: priority tags, Mark complete + sidebar checks + module counts + roadmap/home progress (localStorage `sd-progress-v1`), TOC "N min left", FollowUps on every lesson, Practice component (number/choice/design), FlowAnimation v2 (step bar, speed, fullscreen, arrow keys, node icons), roadmap on `/hld/` with a must-know filter, `/playground/` with every simulator, auto-hiding scrollbars.
+- Skipped for now: sticky bottom bar (prev/next + Mark complete at the end of each page cover it).
+
+### Build order
+1. Components: `LessonMeta` tags + Mark complete, sidebar progress, bottom bar, TOC time left, `Practice` (numeric/MCQ/reveal), `FollowUps`, FlowAnimation v2, roadmap + playground pages.
+2. Restructure modules 1-10 (split, retemplate, add follow-ups + practice pages), add redirects, deploy.
+3. New lessons in modules 1-3 (scalability, proxies/gateways, auth).
+4. Modules 11-14, then Patterns, then Problems.
+
 ## 5. Lesson templates
 
 **Concept lesson**

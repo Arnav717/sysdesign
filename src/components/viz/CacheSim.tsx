@@ -136,7 +136,7 @@ export default function CacheSim() {
 						const hits = t >= 0 ? run.slice(0, t + 1).filter((x) => x.hit).length : 0;
 						return (
 							<div key={p} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 90px', gap: '0.75rem', alignItems: 'center' }}>
-								<strong style={{ color: '#f2f4f7', fontSize: 14 }}>{p}</strong>
+								<strong style={{ color: '#ededed', fontSize: 14 }}>{p}</strong>
 								<div style={{ display: 'flex', gap: 6, minHeight: 44, alignItems: 'center' }}>
 									<AnimatePresence mode="popLayout">
 										{(f?.slots ?? []).map((s) => {
@@ -148,7 +148,7 @@ export default function CacheSim() {
 													key={s}
 													initial={{ opacity: 0, scale: 0.6 }}
 													animate={{ opacity: 1, scale: 1 }}
-													exit={{ opacity: 0, scale: 0.6, backgroundColor: '#3a1a1a' }}
+													exit={{ opacity: 0, scale: 0.6, backgroundColor: '#3a1517' }}
 													transition={{ duration: 0.3 }}
 													style={{
 														width: 44,

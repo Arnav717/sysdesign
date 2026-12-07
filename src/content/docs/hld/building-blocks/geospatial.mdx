@@ -1,0 +1,136 @@
+---
+title: Geospatial indexes
+description: Finding things near a location fast. Why lat/lng indexes fail, geohashes, quadtrees, S2 and H3 cells, PostGIS and Redis GEO, and tracking moving drivers, with an interactive map.
+sidebar:
+  order: 16
+minutes: 11
+difficulty: intermediate
+priority: good-to-know
+companies: [Uber, Ola, Swiggy, Zomato, Google, Yelp, Airbnb, Rapido]
+---
+
+import GeoIndexViz from '../../../../components/viz/GeoIndexViz.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Soundbite from '../../../../components/lesson/Soundbite.astro';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
+
+"Restaurants within 3 km", "drivers near the pickup", "hotels in this map view". **Proximity search** shows up in Uber, Swiggy, Zomato, Yelp, Airbnb and Google Maps questions. The challenge is doing it in milliseconds over millions of locations, some of which move every few seconds.
+
+## Why a normal index isn't enough
+
+Store `lat` and `lng` columns with an index on each, and query:
+
+```sql
+SELECT * FROM restaurants
+WHERE lat BETWEEN 12.93 AND 12.99 AND lng BETWEEN 77.58 AND 77.64;
+```
+
+The database can use **one** index well, say on `lat`. That gives a thin **strip** across the whole globe at that latitude (every restaurant from Mangaluru to Chennai), which it then filters by `lng`. Two one-dimensional indexes don't make a two-dimensional one. We need to map **2-D space onto something a normal index handles**.
+
+## Geohash: turn a location into a string
+
+A **geohash** divides the world into a grid recursively: split longitude in half (left = 0, right = 1), then latitude in half, and keep alternating. The bits are encoded in base32 into a short string:
+
+| Length | Cell size (approx.) | Good for |
+|---|---|---|
+| 4 | 39 km × 20 km | City |
+| 5 | 4.9 km × 4.9 km | Neighbourhood |
+| 6 | 1.2 km × 0.6 km | A few streets |
+| 7 | 153 m × 153 m | A block |
+
+The key property: **places that share a prefix are in the same cell**. `tdr1y` (central Bengaluru) contains `tdr1yv`, `tdr1yw`… So "everything in this cell" is a **prefix query**, which a plain B-tree index (or a Redis sorted set) answers fast.
+
+### The edge problem
+
+Two restaurants 50 m apart can sit on either side of a cell boundary and have completely different geohashes. So you never search just your own cell: you search **your cell + its 8 neighbours**, then filter by real distance.
+
+Try it below. Click anywhere to move, change the precision, then switch to the quadtree.
+
+<GeoIndexViz client:visible />
+
+What to notice:
+
+- **High precision** (small cells) with a big radius **misses** places: the 3 × 3 block of cells doesn't cover the circle. Pick a precision whose cells are at least as large as the search radius.
+- **Low precision** checks huge numbers of candidates in the dense centre.
+- Fixed grids can't adapt: the city centre is crowded and the outskirts are empty.
+
+## Quadtree: cells that adapt to density
+
+A **quadtree** starts with one square for the whole area and **splits any square holding too many places into four**. Dense city centres end up with tiny cells, empty areas keep big ones, so every leaf holds roughly the same number of places.
+
+- To search, walk down the tree and check only leaves that touch the search area.
+- Usually built **in memory** (it's a tree of pointers, not database rows), and rebuilt or updated as data changes. Good for a "nearby places" service where places change slowly: a few hundred MB of RAM holds hundreds of millions of points.
+- For "find the k nearest", expand outward until you've found k.
+
+## S2 and H3: cells on a sphere
+
+Geohash and simple quadtrees work on a flat lat/lng grid, which distorts badly near the poles. Production systems often use **hierarchical cell systems designed for the sphere**:
+
+- **S2** (Google): projects the Earth onto a cube and uses quadtree cells on each face, numbered along a space-filling curve. Any region can be covered by a set of cell IDs, which become integer range scans. Used by Google Maps, Foursquare, MongoDB.
+- **H3** (Uber): a grid of **hexagons** at 16 resolutions. Hexagons have **6 equidistant neighbours** (squares have 4 edge and 4 corner neighbours at different distances), which makes "rings around a point", surge-pricing zones and supply–demand heatmaps clean.
+
+In an interview: "geohash" is a fine answer; mention **H3** for ride-hailing or **S2** for maps as a bonus.
+
+## Off-the-shelf options
+
+| Tool | What it offers | Use when |
+|---|---|---|
+| **PostGIS** (Postgres) | Real geometry types, R-tree/GiST indexes, `ST_DWithin`, polygons | Places that change slowly, complex shapes (delivery zones), you already use Postgres |
+| **Redis GEO** | `GEOADD`, `GEOSEARCH` by radius/box; geohash in a sorted set under the hood | **Fast-moving points** (drivers), hot read/write paths |
+| **Elasticsearch** | `geo_point`, `geo_distance` queries combined with text search | "Pizza places near me, open now, rated 4+" |
+| **In-memory quadtree / H3 service** | Full control, extreme throughput | Very high-scale custom services (Uber-style) |
+
+## Moving objects: tracking drivers
+
+Restaurants barely move; drivers move constantly. A city with 50,000 active drivers sending a location every 4 seconds produces ~12,500 updates per second.
+
+- **Don't write every ping to the main database.** Keep **current** locations in memory: Redis GEO, or an in-memory index keyed by H3/geohash cell (`cell → set of driver IDs`).
+- On each ping, update the driver's position; if they crossed into a new cell, move them between cell sets.
+- **Expire stale drivers** (no ping for 30 s → not available).
+- Shard by **region / city or cell**, since queries are local.
+- Send location history to a separate pipeline (Kafka → storage) for trips, ETAs and analytics.
+
+To match a rider: look up drivers in the rider's cell and neighbouring rings, rank by ETA (road distance, not straight-line), and offer the trip to the best candidate.
+
+<Soundbite>
+"Restaurant locations change rarely, so they live in Postgres with PostGIS, and a nearby search uses a geohash-6 prefix over the user's cell and its 8 neighbours, then filters by real distance and ranks by rating and ETA. Driver locations are different: they update every few seconds, so we keep only current positions in Redis, keyed by H3 cell and sharded by city, with a 30-second expiry so offline drivers disappear."
+</Soundbite>
+
+<FollowUps
+	items={[
+		{ q: "How do you find the 10 nearest restaurants, not all within 3 km?", a: "Search the user's cell and neighbours; if fewer than 10 results, **widen** to larger cells or more rings, then sort by real distance and take 10." },
+		{ q: "Why are hexagons (H3) better for ride-hailing?", a: "Every hexagon has **six equidistant neighbours**, so rings around a point are uniform, which makes surge zones, heatmaps and \"drivers within k rings\" clean." },
+		{ q: "How do you shard location data?", a: "By **region or city** (queries are local), or by cell prefix. Watch for hot cells in dense city centres; split them further or replicate reads." },
+		{ q: "A driver is on the border of two cities' shards. What happens?", a: "Query both shards for nearby searches near borders, or assign drivers by cell rather than city so neighbouring cells can be looked up regardless of shard." },
+	]}
+/>
+
+## Common mistakes
+
+:::caution[Watch out]
+- **Separate indexes on lat and lng**, expecting a fast 2-D search.
+- **Searching only one geohash cell** and missing places just across the boundary.
+- **Precision mismatched to the radius**: too fine misses results, too coarse scans too much.
+- **Writing every driver ping to the primary DB.**
+- **Ranking by straight-line distance** when ETA along roads is what matters.
+:::
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Why don\'t separate B-tree indexes on lat and lng make "nearby" queries fast?', options: ['B-trees can\'t store decimals', 'Each index only narrows one dimension; using one still leaves a thin strip around the globe to filter', 'Lat/lng must be strings', 'They are fast'], answer: 1, explain: 'You need an index that understands 2-D closeness, like geohash prefixes, quadtrees or R-trees.' },
+		{ q: 'Two shops 30 m apart have totally different geohashes. Why, and what do you do?', options: ['A bug; recompute', 'They are on opposite sides of a cell boundary; search the cell plus its 8 neighbours', 'Use a longer geohash', 'Use a CDN'], answer: 1, explain: 'Nearby points can fall in adjacent cells, so proximity search always includes neighbouring cells.' },
+		{ q: 'What advantage does a quadtree have over a fixed geohash grid?', options: ['It is always on disk', 'Cells split where places are dense, so each leaf holds a similar number of places', 'It needs no memory', 'It works only for squares'], answer: 1, explain: 'Adaptive cells avoid crowded city cells and empty rural ones.' },
+		{ q: 'Where should 50,000 drivers\' live locations (updated every 4 s) be kept?', options: ['A row per ping in the main SQL database', 'In memory, e.g. Redis GEO or a cell → drivers index, with expiry; history sent to a separate pipeline', 'In object storage', 'In the CDN'], answer: 1, explain: 'Only current positions are needed for matching, and they change constantly. Memory with TTLs handles that write rate cheaply.' },
+	]}
+/>
+
+<Takeaways>
+- Proximity search needs a **2-D index**; separate lat/lng indexes don't work.
+- **Geohash:** recursive grid → string; shared prefix = same cell; search **cell + 8 neighbours**, then filter by distance; match precision to radius.
+- **Quadtree:** adaptive cells that split by density; usually in memory.
+- **S2** (sphere, Google) and **H3** (hexagons, Uber) for production-grade cells.
+- Tools: **PostGIS** for static places and polygons, **Redis GEO** for moving points, **Elasticsearch** for geo + text.
+- Moving objects: **current positions in memory with expiry**, sharded by region; history to a separate pipeline; rank by **ETA**.
+</Takeaways>
