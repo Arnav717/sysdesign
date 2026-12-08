@@ -859,11 +859,6 @@ export const GLOSSARY = {
 		term: 'Data warehouse',
 		def: 'A separate database built for big analytical queries over all your data (BigQuery, Snowflake, Redshift), kept away from the live app databases.',
 	},
-	'two-pc': {
-		term: '2PC / saga',
-		def: 'Ways to make one change across several databases or services. 2PC (two-phase commit) locks all of them and commits together; a saga runs steps one by one and undoes earlier ones if a later one fails.',
-		link: '/hld/distributed-systems/distributed-transactions/',
-	},
 	snowflake: {
 		term: 'Snowflake ID / UUID',
 		def: 'Ways to make unique IDs without a central counter. A Snowflake ID packs a timestamp, a machine number and a sequence into 64 bits; a UUID is a 128-bit random-looking ID.',
@@ -1344,7 +1339,7 @@ export const GLOSSARY = {
 		def: 'The value below which a given share of measurements fall. The 99th percentile (p99) of latency: 99% of requests were faster.',
 	},
 	'data-stream': {
-		term: 'Stream',
+		term: 'Data stream',
 		def: 'Data that keeps arriving one item at a time with no fixed end, like clicks or GPS pings. You process it as it flows, without storing it all first.',
 	},
 	'lat-lng': {

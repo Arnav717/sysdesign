@@ -1,0 +1,145 @@
+---
+/** Every glossary term, A–Z, with a live filter. Data: src/data/glossary.mjs. */
+import { GLOSSARY } from '../../data/glossary.mjs';
+
+const entries = Object.entries(GLOSSARY)
+	.map(([id, e]) => ({ id, ...e }))
+	.sort((a, b) => a.term.localeCompare(b.term, 'en', { sensitivity: 'base' }));
+
+const letterOf = (t: string) => {
+	const c = t.trim()[0]?.toUpperCase() ?? '#';
+	return /[A-Z]/.test(c) ? c : '#';
+};
+const groups = new Map<string, typeof entries>();
+for (const e of entries) {
+	const l = letterOf(e.term);
+	if (!groups.has(l)) groups.set(l, []);
+	groups.get(l)!.push(e);
+}
+const letters = [...groups.keys()];
+---
+<div class="gl not-content" data-glossary>
+	<input class="gl-filter" type="search" placeholder={`Filter ${entries.length} terms…`} aria-label="Filter terms" data-filter />
+	<nav class="gl-letters" aria-label="Jump to letter">
+		{letters.map((l) => <a href={`#gl-${l}`}>{l}</a>)}
+	</nav>
+	<p class="gl-empty" data-empty hidden>No term matches. Try a shorter word.</p>
+	{letters.map((l) => (
+		<section class="gl-group" data-group>
+			<h2 id={`gl-${l}`}>{l}</h2>
+			<dl>
+				{groups.get(l)!.map((e) => (
+					<div class="gl-item" id={`term-${e.id}`} data-item data-text={`${e.term} ${e.def}`.toLowerCase()}>
+						<dt>{e.term}</dt>
+						<dd>
+							{e.def}
+							{e.link && <> <a href={e.link}>Full lesson →</a></>}
+						</dd>
+					</div>
+				))}
+			</dl>
+		</section>
+	))}
+</div>
+
+<script>
+	function init() {
+		const root = document.querySelector<HTMLElement>('[data-glossary]');
+		if (!root || root.dataset.ready) return;
+		root.dataset.ready = '1';
+		const input = root.querySelector<HTMLInputElement>('[data-filter]')!;
+		const items = [...root.querySelectorAll<HTMLElement>('[data-item]')];
+		const groups = [...root.querySelectorAll<HTMLElement>('[data-group]')];
+		const empty = root.querySelector<HTMLElement>('[data-empty]')!;
+		input.addEventListener('input', () => {
+			const q = input.value.trim().toLowerCase();
+			let shown = 0;
+			for (const it of items) {
+				const hit = !q || (it.dataset.text ?? '').includes(q);
+				it.hidden = !hit;
+				if (hit) shown++;
+			}
+			for (const g of groups) g.hidden = !g.querySelector('[data-item]:not([hidden])');
+			empty.hidden = shown > 0;
+		});
+	}
+	init();
+	document.addEventListener('astro:page-load', init);
+</script>
+
+<style>
+	.gl-filter {
+		width: 100%;
+		padding: 0.6rem 0.8rem;
+		margin: 1rem 0 0.75rem;
+		background: var(--sd-panel);
+		border: 1px solid var(--sd-line-strong);
+		border-radius: var(--sd-radius);
+		color: var(--sd-white);
+		font: inherit;
+	}
+	.gl-filter:focus-visible {
+		outline: 2px solid var(--sd-accent);
+		outline-offset: 1px;
+	}
+	.gl-letters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+		margin-bottom: 1.5rem;
+	}
+	.gl-letters a {
+		min-width: 1.75rem;
+		padding: 0.15rem 0.4rem;
+		text-align: center;
+		border: 1px solid var(--sd-line);
+		border-radius: 5px;
+		color: var(--sd-dim);
+		text-decoration: none;
+		font-size: 0.8125rem;
+	}
+	.gl-letters a:hover {
+		color: var(--sd-white);
+		border-color: var(--sd-line-strong);
+	}
+	.gl-group h2 {
+		font-size: 1.125rem;
+		color: var(--sd-white);
+		margin: 1.75rem 0 0.5rem;
+		padding-bottom: 0.35rem;
+		border-bottom: 1px solid var(--sd-line);
+		scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
+	}
+	dl {
+		margin: 0;
+	}
+	.gl-item {
+		padding: 0.6rem 0;
+		border-bottom: 1px solid var(--sd-line);
+		scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
+	}
+	.gl-item:target {
+		background: rgba(82, 168, 255, 0.06);
+	}
+	dt {
+		font-weight: 600;
+		color: var(--sd-white);
+	}
+	dd {
+		margin: 0.15rem 0 0;
+		color: var(--sd-text);
+		font-size: 0.9375rem;
+		line-height: 1.6;
+	}
+	dd a {
+		color: var(--sd-accent);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	dd a:hover {
+		text-decoration: underline;
+	}
+	.gl-empty {
+		color: var(--sd-dim);
+	}
+</style>
