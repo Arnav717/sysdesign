@@ -1,0 +1,134 @@
+---
+/**
+ * A word with a hover/tap definition from the glossary.
+ *   <Term t="ttl">TTL</Term>
+ * The text inside gets a dotted underline. Mouse: hover. Keyboard: Tab to it. Touch: tap.
+ * The definition lives in a hidden span; one shared tooltip (see the script below) shows it.
+ */
+import { glossary } from '../../data/glossary.mjs';
+
+interface Props {
+	/** Key in src/data/glossary.mjs */
+	t: string;
+}
+const { t } = Astro.props;
+const entry = glossary(t);
+const hasSlot = Astro.slots.has('default');
+---
+<span class="sd-term" tabindex="0" role="button" aria-haspopup="true" data-term={t}>{hasSlot ? <slot /> : entry.term}<span class="sd-term-src" hidden><span class="sd-tip-title">{entry.term}</span><span class="sd-tip-def">{entry.def}</span>{entry.link && <a class="sd-tip-link" href={entry.link}>Full lesson →</a>}</span></span>
+
+<script>
+	// One tooltip for the whole page. Listeners sit on `document`, so they survive
+	// the client router swapping pages; the tooltip element is recreated if the body was replaced.
+	let tip: HTMLDivElement | null = null;
+	let owner: HTMLElement | null = null;
+	let hideTimer: number | undefined;
+	let shownAt = 0;
+
+	function ensureTip() {
+		if (tip && tip.isConnected) return tip;
+		tip = document.createElement('div');
+		tip.className = 'sd-tip';
+		tip.id = 'sd-tip';
+		tip.setAttribute('role', 'tooltip');
+		tip.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+		tip.addEventListener('pointerleave', (e) => {
+			if ((e as PointerEvent).pointerType === 'mouse') scheduleHide();
+		});
+		document.body.append(tip);
+		return tip;
+	}
+
+	function place(el: HTMLElement, t: HTMLElement) {
+		const r = el.getBoundingClientRect();
+		const gap = 8;
+		const w = t.offsetWidth;
+		const h = t.offsetHeight;
+		const left = Math.min(Math.max(r.left + r.width / 2 - w / 2, gap), window.innerWidth - w - gap);
+		let top = r.top - h - gap;
+		let below = false;
+		if (top < gap + 56) {
+			top = r.bottom + gap;
+			below = true;
+		}
+		t.style.left = `${left}px`;
+		t.style.top = `${top}px`;
+		t.dataset.side = below ? 'below' : 'above';
+	}
+
+	function show(el: HTMLElement) {
+		clearTimeout(hideTimer);
+		if (owner === el && tip?.dataset.open === 'true') return;
+		const src = el.querySelector('.sd-term-src');
+		if (!src) return;
+		const t = ensureTip();
+		owner?.removeAttribute('aria-describedby');
+		owner?.setAttribute('aria-expanded', 'false');
+		t.innerHTML = src.innerHTML;
+		t.dataset.open = 'true';
+		shownAt = performance.now();
+		owner = el;
+		el.setAttribute('aria-describedby', 'sd-tip');
+		el.setAttribute('aria-expanded', 'true');
+		place(el, t);
+	}
+
+	function hide() {
+		clearTimeout(hideTimer);
+		if (tip) tip.dataset.open = 'false';
+		owner?.removeAttribute('aria-describedby');
+		owner?.setAttribute('aria-expanded', 'false');
+		owner = null;
+	}
+
+	function scheduleHide() {
+		clearTimeout(hideTimer);
+		hideTimer = window.setTimeout(hide, 120);
+	}
+
+	const termOf = (n: EventTarget | null) =>
+		n instanceof Element ? (n.closest('.sd-term') as HTMLElement | null) : null;
+
+	document.addEventListener('pointerover', (e) => {
+		if (e.pointerType !== 'mouse') return;
+		const el = termOf(e.target);
+		if (el) show(el);
+	});
+	document.addEventListener('pointerout', (e) => {
+		if (e.pointerType !== 'mouse') return;
+		const el = termOf(e.target);
+		if (el && !el.contains(e.relatedTarget as Node | null)) scheduleHide();
+	});
+	document.addEventListener('focusin', (e) => {
+		const el = termOf(e.target);
+		if (el) show(el);
+	});
+	document.addEventListener('focusout', (e) => {
+		const next = e.relatedTarget as Node | null;
+		if (termOf(e.target) && !(next && tip?.contains(next))) scheduleHide();
+	});
+	// Touch and pen: tap toggles. Tapping anywhere else closes.
+	document.addEventListener('click', (e) => {
+		const el = termOf(e.target);
+		if (el) {
+			// A mouse already opened it on hover; a tap's focus may have opened it a moment ago.
+			if ((e as PointerEvent).pointerType === 'mouse') return;
+			const fresh = performance.now() - shownAt < 400;
+			if (owner === el && tip?.dataset.open === 'true' && !fresh) hide();
+			else show(el);
+			return;
+		}
+		if (tip && !tip.contains(e.target as Node)) hide();
+	});
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape') hide();
+		const el = termOf(e.target);
+		if (el && (e.key === 'Enter' || e.key === ' ')) {
+			e.preventDefault();
+			show(el);
+		}
+	});
+	window.addEventListener('scroll', () => owner && tip && place(owner, tip), { passive: true });
+	window.addEventListener('resize', hide);
+	document.addEventListener('astro:before-swap', hide);
+</script>

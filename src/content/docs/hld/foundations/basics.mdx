@@ -1,0 +1,222 @@
+---
+title: "Lesson 0: How apps work"
+description: The basics every other lesson assumes. Clients and servers, IP addresses and ports, packets, requests and responses, APIs, databases, and why one server is never enough. No prior backend knowledge needed.
+sidebar:
+  order: 0
+  label: "Lesson 0: How apps work"
+minutes: 15
+difficulty: beginner
+priority: must-know
+---
+
+import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import Quiz from '../../../../components/viz/Quiz.tsx';
+import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import Term from '../../../../components/lesson/Term.astro';
+
+Start here if words like *server*, *API*, *IP address* or *database* feel fuzzy. Every other lesson builds on the ideas in this one. You only need to know how to write a little code.
+
+:::tip[Hover the dotted words]
+Throughout the course, words with a <Term t="latency">dotted underline</Term> have a short explanation. Hover them with a mouse, or tap them on a phone. The link inside takes you to the full lesson.
+:::
+
+## The story in one picture
+
+You open Instagram and your feed appears. Here is what happened, in the simplest form:
+
+<FlowAnimation
+	client:visible
+	title="Opening your feed, simplified"
+	width={680}
+	height={230}
+	nodes={[
+		{ id: 'phone', label: 'Your phone', sub: 'client', x: 100, y: 115, kind: 'client' },
+		{ id: 'server', label: 'Instagram server', sub: 'server', x: 340, y: 115, kind: 'server' },
+		{ id: 'db', label: 'Database', sub: 'stores posts', x: 580, y: 115, kind: 'db' },
+	]}
+	edges={[['phone', 'server'], ['server', 'db']]}
+	steps={[
+		{ caption: '1. The app on your phone sends a request over the internet: "give me the feed for user 42".', from: 'phone', to: 'server', label: 'GET /feed' },
+		{ caption: '2. The server does not keep posts in its head. It asks the database for the latest posts from people you follow.', from: 'server', to: 'db', label: 'query' },
+		{ caption: '3. The database finds them on disk and sends them back.', from: 'db', to: 'server', tone: 'green', label: '20 posts' },
+		{ caption: '4. The server packs them into a response and sends it back to your phone, which draws the feed.', from: 'server', to: 'phone', tone: 'green', label: '200 OK' },
+	]}
+/>
+
+Three parts: a **client** that asks, a **server** that answers, and a **database** that remembers. Almost every system in this course is this picture, made bigger.
+
+## Clients and servers
+
+Think of a restaurant.
+
+- You, the customer, are the **client**. You ask for things.
+- The waiter and kitchen are the **server**. They take your order, prepare it, and bring it back.
+- The pantry is the **database**. The kitchen goes there for ingredients, and it is still full tomorrow.
+
+In computing:
+
+- A **client** is any program that sends a request and waits for an answer: a browser, a mobile app, or even another server.
+- A **server** is a program (and the computer it runs on) that waits for requests and answers them. It runs all day in a data centre, not on your phone.
+- A **request** is the question ("give me my feed"). A **response** is the answer.
+
+One server can be a client of another. When the Instagram server asks the database for posts, the Instagram server is the client in that conversation.
+
+:::note[Server: the machine or the program?]
+Both. People say "the server crashed" (the machine) and "the timeline server" (the program). A program that does one job for the rest of the system is also called a **service**. Many copies of the same service usually run on many machines.
+:::
+
+## How machines find each other: IP addresses and ports
+
+To send a letter you need an address. On a network, that address is an **IP address**, a number like `203.0.113.7`. Every machine connected to the internet has one.
+
+But one machine runs many programs: a web server, a database, maybe a cache. So the data also needs a **port**, a number from 0 to 65535 that says which program should get it.
+
+| Real world | Network |
+|---|---|
+| Building address | IP address: `203.0.113.7` |
+| Flat number in the building | Port: `443` |
+| Full address | `203.0.113.7:443` |
+
+Some ports are standard, so everyone knows where to knock: **80** for plain web traffic (HTTP), **443** for secure web traffic (HTTPS), **5432** for the PostgreSQL database.
+
+Humans don't type IP addresses. You type `instagram.com`, and a system called **DNS** looks up the IP for you, like a phone book. The [networking lesson](/hld/foundations/networking/) shows how.
+
+## How data travels: packets and protocols
+
+The internet does not send your request as one big piece. It cuts data into small chunks called **packets** (about 1,500 bytes each at most). Each packet travels on its own, maybe by different routes, and the receiver puts them back together.
+
+Packets can get **lost** (a busy router drops them), **delayed**, or arrive **out of order**. Something has to deal with that.
+
+That something is a **protocol**: an agreed set of rules for how two machines talk. You don't need to memorise them yet. Just know the layers, because each one solves one problem:
+
+| Protocol | Problem it solves | Analogy |
+|---|---|---|
+| **IP** | Get a packet to the right machine | The postal system delivering envelopes |
+| **TCP** | Make sure every packet arrives, in order, and re-send lost ones | Registered post: numbered envelopes, signed receipts |
+| **UDP** | Just send packets fast, no guarantees | Dropping postcards in a box |
+| **TLS** | Encrypt the data so nobody in between can read it | A locked box only the receiver can open |
+| **HTTP** | Say what you want: "GET me this page" | The language the letter is written in |
+
+A normal web request uses all of them at once: **HTTP**, inside **TLS** (together that's **HTTPS**), carried by **TCP**, over **IP**. The [networking lesson](/hld/foundations/networking/) explains each one with animations.
+
+## Requests and responses: HTTP
+
+Web apps talk using **HTTP**. A request says what you want; a response says how it went and carries the data.
+
+```http
+GET /v1/feed?limit=20 HTTP/1.1          ← method, path, version
+Host: api.instagram.com                 ← headers: extra information
+Authorization: Bearer eyJhbGciOi...      ← who you are (your login token)
+```
+
+```http
+HTTP/1.1 200 OK                         ← status code: it worked
+Content-Type: application/json
+
+{ "posts": [ { "id": 981, "user": "asha", "caption": "Goa!" }, ... ] }
+```
+
+The parts you'll see everywhere:
+
+- **Method:** the verb. `GET` reads something, `POST` creates something, `PUT`/`PATCH` change it, `DELETE` removes it.
+- **Path:** what you're asking about, like `/v1/feed`.
+- **Headers:** extra key-value information, like who is asking.
+- **Body:** the actual content, usually **JSON**, a simple text format for data.
+- **Status code:** a 3-digit result. `2xx` = success, `4xx` = the client made a mistake (`404` not found, `429` too many requests), `5xx` = the server broke.
+
+## APIs: the menu
+
+A restaurant menu lists what you can order and what you'll get. An **API** (Application Programming Interface) is the same thing for a server: the list of requests it accepts, what to send, and what comes back.
+
+Each item on the menu is an **endpoint**: a method plus a path.
+
+```http
+POST /v1/posts               → create a post
+GET  /v1/feed                → read your feed
+POST /v1/users/42/follow     → follow user 42
+```
+
+In interviews you'll design the API of every system: one endpoint per main feature. The [APIs lesson](/hld/foundations/apis/) covers how.
+
+## Where data lives: memory, disk and databases
+
+A computer has two places to keep data:
+
+| | RAM (memory) | Disk (SSD) |
+|---|---|---|
+| Speed | Very fast: ~100 nanoseconds | Slower: ~100 microseconds, about 1,000× slower |
+| Size | Small: 64 GB to 1 TB per server | Big: many TB per server |
+| After a restart | **Gone** | **Still there** |
+
+Anything that must survive a crash goes to disk. But reading files on disk by hand would be slow and messy, so we use a **database**: software that stores data on disk, keeps it safe, and lets you ask questions like "all posts by user 42, newest first".
+
+- **SQL databases** (like PostgreSQL and MySQL) store data in **tables** of **rows** and **columns**, like a spreadsheet with strict rules. They are the default choice.
+- **NoSQL databases** (like MongoDB, Cassandra, DynamoDB) trade some of those rules for easier scaling across many machines.
+
+To find rows fast, a database keeps an **index**, like the index at the back of a book. Without one, it would read every row to find what you want.
+
+The [databases lesson](/hld/building-blocks/databases/) compares them properly.
+
+## Why one server is never enough
+
+Our three-box picture works for a small app. Now imagine 100 million people opening it every evening. Problems appear:
+
+1. **Too much traffic.** One server handles maybe a few thousand requests per second. You need many servers, so you need something to **share requests between them**.
+2. **The database is slow and busy.** Every request goes to disk. You want to keep popular data in fast memory.
+3. **Machines break.** If your only database dies, everything stops. You need **copies**.
+4. **Users are far away.** A user in Mumbai talking to a server in the USA waits ~200 ms for every round trip. You want servers closer to users.
+5. **Some work is slow.** Processing a video takes minutes. The user shouldn't wait for it.
+
+Each problem has a standard tool, and each tool is a lesson in this course:
+
+| Problem | Tool | What it is, in one line |
+|---|---|---|
+| Too much traffic for one server | [Load balancer](/hld/building-blocks/load-balancing/) | Hands each request to one of many identical servers |
+| Database too slow for popular data | [Cache](/hld/building-blocks/caching/) | Keeps copies of hot data in fast memory (e.g. Redis) |
+| Files far from users | [CDN](/hld/building-blocks/cdn/) | Copies of images and videos on servers all over the world |
+| A machine dies and data is lost | [Replication](/hld/building-blocks/replication/) | Keeps the same data on several machines |
+| Data too big for one machine | [Sharding](/hld/building-blocks/sharding/) | Splits data across machines, each holding a slice |
+| Slow work blocks the user | [Message queue](/hld/building-blocks/message-queues/) | A to-do list that background workers pick work from |
+| Someone sends too many requests | [Rate limiting](/hld/building-blocks/rate-limiting/) | Caps requests per user per second |
+
+This is **system design**: choosing and connecting these tools so a system stays fast, correct and up as it grows. You don't need to understand any of them yet. Just know they exist and what problem each one solves.
+
+## Words for speed and size
+
+You'll meet these in every lesson.
+
+- **Latency:** how long one request takes. Measured in **milliseconds** (ms, a thousandth of a second). A good web request takes 50 to 200 ms.
+- **Throughput** or **QPS** (queries per second): how many requests the system handles each second.
+- **Bandwidth:** how many bytes per second a network link can carry.
+- **Round trip:** sending a message and getting the reply. Its time depends mostly on distance.
+- **Sizes:** KB (thousand bytes, a short text), MB (million, a photo), GB (billion, a movie), TB (trillion, a big database), PB (thousand TB, big-company scale).
+
+## The two kinds of design interview
+
+Now you can read the rest of the course. Two tracks:
+
+- **High-Level Design (HLD):** "Design Instagram." You draw clients, servers, databases, caches and queues, and explain how they work together at scale. This track.
+- **Low-Level Design (LLD):** "Design a parking lot." You design the classes and code inside one service.
+
+Next up: [the HLD interview framework](/hld/foundations/interview-framework/), the plan you'll use for every "Design X" question.
+
+<Quiz
+	client:visible
+	questions={[
+		{ q: 'Your phone app asks a server for your messages. In this conversation, what is your phone?', options: ['The server', 'The client', 'The database', 'The API'], answer: 1, explain: 'The client is whoever sends the request and waits for the answer.' },
+		{ q: 'A machine runs a web server and a database. How does incoming data reach the right one?', options: ['By IP address', 'By port number', 'By DNS', 'By status code'], answer: 1, explain: 'The IP address gets data to the machine. The port picks which program on that machine receives it.' },
+		{ q: 'Why does a server keep its data in a database on disk instead of only in RAM?', options: ['Disk is faster', 'RAM is too expensive to use at all', 'Data in RAM is lost when the machine restarts', 'Databases cannot use RAM'], answer: 2, explain: 'RAM is fast but temporary. Disk survives restarts, so anything that must not be lost lives there.' },
+		{ q: 'A response comes back with status 404. What happened?', options: ['Success', 'The thing asked for was not found', 'The server crashed', 'Too many requests'], answer: 1, explain: '4xx codes mean the request was wrong in some way; 404 specifically means "not found". 5xx would mean the server failed.' },
+		{ q: 'Too many users for one server. Which tool spreads requests across many servers?', options: ['A cache', 'A load balancer', 'A message queue', 'A database index'], answer: 1, explain: 'A load balancer sits in front of many identical servers and hands each request to one of them.' },
+	]}
+/>
+
+<Takeaways>
+- **Client** asks, **server** answers, **database** remembers. Every design is this picture at scale.
+- **IP address** finds the machine; **port** finds the program on it. **DNS** turns names into IPs.
+- Data travels in **packets**. **TCP** makes delivery reliable, **TLS** encrypts it, **HTTP** says what you want.
+- An HTTP request has a **method**, **path**, **headers** and **body**; the response has a **status code**.
+- An **API** is a server's menu of **endpoints**.
+- **RAM** is fast but forgets; **disk** is slow but keeps. Databases store data on disk and use **indexes** to find it fast.
+- At scale, one server breaks down. **Load balancers, caches, CDNs, replication, sharding and queues** each fix one problem.
+</Takeaways>

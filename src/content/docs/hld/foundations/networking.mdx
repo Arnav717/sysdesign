@@ -3,7 +3,7 @@ title: Networking basics
 description: What happens between typing a URL and seeing a page. DNS, TCP vs UDP, TLS, and HTTP/1.1 vs HTTP/2 vs HTTP/3, explained with step-through animations.
 sidebar:
   order: 3
-minutes: 15
+minutes: 20
 difficulty: beginner
 priority: good-to-know
 companies: [Google, Amazon, Microsoft, Meta, Cloudflare]
@@ -14,15 +14,39 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-Every design you draw in an interview starts with an arrow from **the user** to **your system**. This lesson is about that arrow: how a phone in Mumbai finds your server, opens a connection to it, and sends a request.
+Every design you draw in an interview starts with an arrow from **the user** to **your system**. This lesson is about that arrow: how a phone in Mumbai finds your <Term t="server">server</Term>, opens a <Term t="connection">connection</Term> to it, and sends a request.
+
+:::note[Before you start]
+This lesson assumes you know what a client, server, IP address, port and packet are. If any of those feel fuzzy, read [Lesson 0](/hld/foundations/basics/) first (15 minutes). Dotted words have a short explanation: hover or tap them.
+:::
 
 You don't need to be a network engineer. You need to know **four things** well enough to explain them and to spot where time is lost:
 
-1. **DNS** turns a name (`api.example.com`) into an address (`203.0.113.7`).
-2. **TCP** or **UDP** carries the bytes.
-3. **TLS** encrypts them (the "S" in HTTPS).
+1. **DNS** turns a name (`api.example.com`) into an <Term t="ip-address">IP address</Term> (`203.0.113.7`).
+2. **TCP** or **UDP** carries the bytes from one machine to the other.
+3. **TLS** locks (encrypts) them so nobody in between can read them. It's the "S" in HTTPS.
 4. **HTTP** is the language the request and response are written in.
+
+Each one is a <Term t="protocol">protocol</Term>: a set of rules both sides agree on. They stack on top of each other, like a letter (HTTP) inside a locked box (TLS) sent by registered post (TCP).
+
+## First, one idea: the round trip
+
+Before the details, one word you'll see all through this lesson.
+
+A **round trip** is sending a message and waiting for the reply. Its time is called the **RTT** (round-trip time). It depends mostly on **distance**, because signals can't travel faster than light through cables:
+
+| From Mumbai to… | Round trip, roughly |
+|---|---|
+| A server in Mumbai | 2–10 ms |
+| Singapore | ~60 ms |
+| Frankfurt | ~120 ms |
+| Virginia, USA | ~200 ms |
+
+Here's the key point. Before your page can even be requested, the two machines must exchange a few **setup messages**, called a <Term t="handshake">handshake</Term>. Each one costs a round trip. So **the number of round trips × the distance** is often what makes a website feel slow, not the size of the page.
+
+Keep that in mind: almost every trick in this lesson exists to **save round trips**.
 
 ## The big picture: what happens when you open a URL
 
@@ -41,26 +65,34 @@ Step through the whole journey once. Each later section zooms into one part.
 	]}
 	edges={[['user', 'dns'], ['user', 'lb'], ['lb', 'app']]}
 	steps={[
-		{ caption: '1. The browser needs an IP address for shop.example.com. It asks a DNS resolver.', from: 'user', to: 'dns', label: 'shop.example.com?' },
-		{ caption: '2. The resolver answers with an IP address (and a TTL saying how long to remember it).', from: 'dns', to: 'user', tone: 'green', label: '203.0.113.7' },
-		{ caption: '3. The browser opens a TCP connection to that IP on port 443: SYN, SYN-ACK, ACK. One round trip.', from: 'user', to: 'lb', label: 'TCP handshake' },
-		{ caption: '4. TLS handshake: agree on keys and check the certificate. One more round trip (TLS 1.3).', from: 'user', to: 'lb', tone: 'violet', label: 'TLS hello' },
-		{ caption: '5. Now the actual HTTP request, encrypted.', from: 'user', to: 'lb', label: 'GET /' },
-		{ caption: '6. The load balancer forwards it to one of many app servers.', from: 'lb', to: 'app', label: 'GET /' },
-		{ caption: '7. The app builds the page and sends it back the same way.', from: 'app', to: 'lb', tone: 'green', label: '200 OK' },
-		{ caption: '8. The browser gets the HTML, then repeats the request part for images, CSS and JS (reusing the same connection).', from: 'lb', to: 'user', tone: 'green', label: 'HTML' },
+		{ caption: '1. The browser only knows the name shop.example.com. To connect, it needs the IP address, so it asks a DNS resolver (a server whose job is looking up names).', from: 'user', to: 'dns', label: 'shop.example.com?' },
+		{ caption: '2. The resolver answers with the IP address, plus a TTL: how many seconds the browser may remember this answer before asking again. Round trip 1.', from: 'dns', to: 'user', tone: 'green', label: '203.0.113.7' },
+		{ caption: '3. The browser opens a TCP connection to that IP on port 443 (the HTTPS port). Three tiny messages: "can we talk?" (SYN), "yes, can we?" (SYN-ACK), "yes" (ACK). Round trip 2.', from: 'user', to: 'lb', label: 'TCP handshake' },
+		{ caption: '4. TLS handshake: the two sides agree on a secret key, and the browser checks the server\'s certificate (its ID card). Round trip 3.', from: 'user', to: 'lb', tone: 'violet', label: 'TLS hello' },
+		{ caption: '5. Only now does the browser send the actual HTTP request, encrypted: "GET /", meaning "give me the home page".', from: 'user', to: 'lb', label: 'GET /' },
+		{ caption: '6. The load balancer (a server that spreads traffic) forwards it to one of many identical app servers.', from: 'lb', to: 'app', label: 'GET /' },
+		{ caption: '7. The app server builds the page and sends it back the same way. "200 OK" means success.', from: 'app', to: 'lb', tone: 'green', label: '200 OK' },
+		{ caption: '8. The browser gets the HTML, then asks for images, CSS and JavaScript the same way, reusing the open connection so it doesn\'t repeat steps 3 and 4.', from: 'lb', to: 'user', tone: 'green', label: 'HTML' },
 	]}
 />
 
-Notice that **three round trips** happen before the first byte of your page is even requested: DNS, TCP, TLS. If the user is 150 ms away from your server, that's ~450 ms of pure waiting. This is why CDNs, connection reuse and HTTP/3 exist.
+Notice that **three round trips** happen before the first byte of your page is even requested: DNS, TCP, TLS. If the user is 150 ms away from your server, that's ~450 ms of pure waiting. This is why <Term t="cdn">CDNs</Term>, connection reuse and HTTP/3 exist.
+
+The <Term t="load-balancer">load balancer</Term> in the picture gets its own lesson later. For now, think of it as the front door that passes each visitor to a free server.
 
 ## DNS: the internet's phone book
 
-Computers talk using **IP addresses**. Humans use **names**. DNS (Domain Name System) maps one to the other.
+Computers find each other using **IP addresses**, numbers like `203.0.113.7`. Humans remember **names** like `shop.example.com`. DNS (Domain Name System) maps one to the other, the way your phone's contacts map "Mom" to a phone number.
 
 ### How a lookup works
 
-The browser asks a **recursive resolver** (your ISP's, or a public one like `8.8.8.8` or `1.1.1.1`). If the resolver doesn't have the answer cached, it walks down a tree:
+Your browser doesn't search the whole internet itself. It asks a **<Term t="resolver">DNS resolver</Term>**: a server run by your <Term t="isp">ISP</Term> (like Jio or Airtel), or a public one like Google's `8.8.8.8` or Cloudflare's `1.1.1.1`.
+
+If the resolver has looked up this name recently, it answers from memory (its <Term t="cache">cache</Term>). If not, it walks down a tree of servers, from general to specific, just like reading an address from the country down to the house:
+
+- **Root servers** know nothing about websites, only who handles each ending (`.com`, `.in`, `.org`).
+- **<Term t="tld">TLD</Term> servers** (top-level domain, e.g. the `.com` servers) know who handles each domain under them, like `example.com`.
+- The **<Term t="authoritative">authoritative server</Term>** for `example.com` is run by the domain's owner and holds the actual answer.
 
 <FlowAnimation
 	client:visible
@@ -80,84 +112,121 @@ The browser asks a **recursive resolver** (your ISP's, or a public one like `8.8
 		{ caption: 'The resolver asks a .com (top-level domain) server.', from: 'res', to: 'tld', label: 'shop.example.com?' },
 		{ caption: '.com says: example.com is handled by these name servers.', from: 'tld', to: 'res', tone: 'amber', label: 'ask ns1.example.com' },
 		{ caption: 'The resolver asks the authoritative server: the one the domain owner controls.', from: 'res', to: 'auth', label: 'shop.example.com?' },
-		{ caption: 'Final answer: an A record with the IP, and a TTL, e.g. 300 s. The resolver caches it, so the next user gets it instantly.', from: 'auth', to: 'res', tone: 'green', label: 'A 203.0.113.7 ttl=300', badges: { res: { text: 'CACHED', tone: 'green' } } },
+		{ caption: 'Final answer: an A record ("this name has this IPv4 address") and a TTL of 300 seconds. The resolver caches it, so the next user gets it instantly.', from: 'auth', to: 'res', tone: 'green', label: 'A 203.0.113.7 ttl=300', badges: { res: { text: 'CACHED', tone: 'green' } } },
 	]}
 />
 
-In practice almost every lookup is answered from a cache (browser, OS, or resolver), so it takes a few milliseconds or nothing at all.
+Every answer comes with a **<Term t="ttl">TTL</Term>** (time to live): how many seconds it may be cached. In practice almost every lookup is answered from a cache (browser, operating system, or resolver), so it takes a few milliseconds or nothing at all.
 
 ### Records you should know
 
+DNS stores facts called **<Term t="dns-record">records</Term>**. Each type stores a different kind of fact:
+
 | Record | Maps | Example |
 |---|---|---|
-| **A** | Name → IPv4 address | `shop.example.com → 203.0.113.7` |
-| **AAAA** | Name → IPv6 address | `shop.example.com → 2001:db8::7` |
+| **A** | Name → <Term t="ipv6">IPv4</Term> address | `shop.example.com → 203.0.113.7` |
+| **AAAA** | Name → IPv6 address (the newer, longer format) | `shop.example.com → 2001:db8::7` |
 | **CNAME** | Name → another name (an alias) | `www.example.com → example.cdn-provider.net` |
-| **NS** | Domain → its name servers | `example.com → ns1.example.com` |
+| **NS** | Domain → its name servers (who to ask) | `example.com → ns1.example.com` |
 | **MX** | Domain → its mail servers | `example.com → mail.example.com` |
-| **TXT** | Free text | Domain ownership checks, email security (SPF) |
+| **TXT** | Free text | Proving you own a domain, email security (<Term t="spf">SPF</Term>) |
 
 ### DNS in system design
 
-DNS is not just a lookup. It's your **first load balancer**:
+DNS is not just a lookup. Because you choose what IP it returns, it's your **first load balancer**:
 
-- **Multiple A records:** return several IPs, clients spread across them.
-- **GeoDNS / latency-based routing:** a user in India gets the IP of your Mumbai region; a user in Germany gets Frankfurt. (Route 53, Cloudflare and others offer this.)
-- **Failover:** health checks remove a dead region's IP from answers.
+- **Multiple A records:** return several IPs; different clients pick different ones, which spreads traffic.
+- **<Term t="geodns">GeoDNS</Term> / latency-based routing:** a user in India gets the IP of your Mumbai <Term t="region">region</Term>; a user in Germany gets Frankfurt. Services like <Term t="route53">Route 53</Term> (Amazon's DNS) and <Term t="cloudflare">Cloudflare</Term> offer this.
+- **<Term t="failover">Failover</Term>:** DNS <Term t="health-check">health checks</Term> notice a dead region and stop handing out its IP.
 
 The catch is the **TTL**. Clients cache the answer, so a change (like failing over a region) only reaches everyone after the TTL expires, and some clients ignore TTLs and cache longer. Short TTLs (30–60 s) mean faster failover but more DNS queries.
 
 ## TCP vs UDP
 
-Both carry data between two machines using **ports** (443 for HTTPS, 5432 for Postgres…). They make opposite trade-offs.
+Now the browser has an IP address. How do the bytes actually get there?
+
+Remember from Lesson 0: the internet cuts data into small <Term t="packet">packets</Term>, and each travels on its own. Along the way, packets can be **lost** (a busy router throws them away), **delayed**, or arrive **out of order**. The network itself promises nothing.
+
+TCP and UDP are two ways of dealing with that. Both use **<Term t="port">ports</Term>** to deliver data to the right program on a machine (443 for HTTPS, 5432 for Postgres…), but they make opposite choices.
+
+### TCP: reliable, like registered post
+
+**TCP** (Transmission Control Protocol) makes an unreliable network look reliable. It does three things:
+
+1. **Handshake first.** Before any data, the two sides exchange three short messages to agree to talk: **SYN** ("can we talk?"), **SYN-ACK** ("yes, can we?"), **ACK** ("yes"). That costs one round trip. Now there's a **connection**: an ongoing conversation both sides keep track of.
+2. **Number and confirm everything.** Every packet gets a sequence number. The receiver replies with <Term t="ack">acknowledgements</Term> ("got up to number 7"). If no acknowledgement comes back, the sender **re-sends** the packet.
+3. **Put things back in order.** The receiver uses the numbers to rebuild the data in the right order, so the program sees one clean stream of bytes.
+
+TCP also slows down when the receiver or the network is overwhelmed, so it doesn't make congestion worse (<Term t="congestion-control">flow and congestion control</Term>).
+
+The price: setup time, and waiting for lost packets to be re-sent.
+
+### UDP: fast, like postcards
+
+**UDP** (User Datagram Protocol) does almost nothing extra. No handshake, no numbering, no re-sending. Each packet is sent once and forgotten. If it's lost, it's lost; if they arrive out of order, the program has to cope.
+
+That sounds bad, but it's exactly right when **old data is useless**. In a video call, a piece of audio from 300 ms ago is worthless by the time it would be re-sent. Better to skip it and play the next one.
+
+### Side by side
 
 | | TCP | UDP |
 |---|---|---|
-| Connection | Yes. Handshake first (SYN, SYN-ACK, ACK) | No. Just send |
+| Setup | Handshake first (SYN, SYN-ACK, ACK) | None. Just send |
 | Delivery | **Guaranteed**: lost packets are re-sent | Best effort: lost packets stay lost |
 | Order | **In order** | Any order |
-| Flow / congestion control | Yes. Slows down when the network is busy | No (the app must do it) |
+| Slows down when busy | Yes | No (the app must handle it) |
 | Overhead | Higher (handshake, acknowledgements) | Very low |
-| Used for | Web, APIs, databases, email, file transfer | Video calls, games, live streams, DNS, QUIC (HTTP/3) |
+| Used for | Web pages, APIs, databases, email, file downloads | Video calls, games, live streams, DNS lookups, QUIC (HTTP/3) |
 
-The rule of thumb: **use TCP when every byte matters, UDP when fresh data matters more than complete data.** In a video call, a packet from 300 ms ago is useless. Re-sending it would only add delay, so you skip it and show the next frame.
+The rule of thumb: **use TCP when every byte matters, UDP when fresh data matters more than complete data.**
 
 ### Head-of-line blocking
 
-TCP's "in order" promise has a cost. If packet 3 is lost, packets 4, 5 and 6 may have already arrived, but TCP **holds them back** until 3 is re-sent. Everything waits for the one lost packet. Remember this: it's exactly why HTTP/3 moved off TCP.
+TCP's "in order" promise has a cost, and it comes up later in this lesson.
+
+Say packets 1 to 6 are sent and packet 3 is lost. Packets 4, 5 and 6 arrive fine, but TCP **holds them back** and won't hand them to the program until 3 is re-sent and arrives. Everything waits for the one lost packet, like cars stuck behind one broken-down car on a single-lane road. This is called **<Term t="head-of-line">head-of-line blocking</Term>**. Remember it: it's exactly why HTTP/3 moved off TCP.
 
 ## TLS: the S in HTTPS
 
-TLS (Transport Layer Security) does three things:
+Without protection, every router and Wi-Fi network between you and the server could read your data, passwords included. TLS (Transport Layer Security) fixes that. It does three things:
 
-1. **Encryption:** nobody in between can read the data.
-2. **Integrity:** nobody can change it without being detected.
-3. **Authentication:** the server proves it is really `shop.example.com` using a **certificate** signed by a trusted certificate authority.
+1. **<Term t="encryption">Encryption</Term>:** data is scrambled with a secret key, so nobody in between can read it.
+2. **Integrity:** if anyone changes the data on the way, the receiver notices.
+3. **Authentication:** the server proves it really is `shop.example.com`, not an impostor, by showing a **<Term t="certificate">certificate</Term>**. A certificate is like an ID card, signed by a trusted <Term t="ca">certificate authority</Term> (an organisation browsers trust to check who owns a domain).
 
-It costs a handshake: **1 round trip with TLS 1.3** (2 with older TLS 1.2), on top of TCP's one. Resumed connections can skip most of that.
+To set this up, the two sides run a **TLS handshake**: they agree on a shared secret key and the browser checks the certificate. It costs **1 round trip with TLS 1.3** (2 with the older TLS 1.2), on top of TCP's one. Returning visitors can skip most of it.
 
-**TLS termination** is a common design detail: the load balancer decrypts HTTPS, and talks to app servers over plain HTTP (or re-encrypts) inside the private network. That keeps certificates in one place and saves CPU on app servers.
+**<Term t="tls-termination">TLS termination</Term>** is a common design detail: the load balancer decrypts HTTPS, then talks to app servers over plain HTTP (or re-encrypts) inside your private network. That keeps certificates in one place and saves work on the app servers.
 
 ## HTTP/1.1 vs HTTP/2 vs HTTP/3
 
-HTTP is the request/response format: a **method** (`GET`, `POST`, `PUT`, `DELETE`…), a **path**, **headers**, an optional **body**, and a **status code** in the reply (`200` OK, `301` moved, `404` not found, `429` too many requests, `500` server error, `503` unavailable).
+HTTP is the language of the request and response. Every request has a **<Term t="http-method">method</Term>** (`GET` to read, `POST` to create, `PUT` to replace, `DELETE` to remove…), a **path** (`/products/42`), **<Term t="http-headers">headers</Term>** (extra info like who you are), and an optional **<Term t="http-body">body</Term>** (the data you're sending). Every reply has a **<Term t="status-code">status code</Term>**: `200` OK, `301` moved, `404` not found, `429` too many requests, `500` server error, `503` unavailable.
 
-The versions differ in **how requests share a connection**:
+The three versions say the same things. They differ in **how many requests can share one connection at a time**. That matters because a single page needs dozens of files (HTML, CSS, scripts, images).
+
+- **HTTP/1.1** (1997): one request at a time per connection. Request, wait for the answer, then the next. Like a shop with one counter and one queue. Browsers work around it by opening about 6 connections per site, which means 6 sets of handshakes.
+- **HTTP/2** (2015): many requests travel over **one** connection at the same time, cut into small pieces and interleaved. This is called **<Term t="multiplexing">multiplexing</Term>**, and each request-response pair is a **<Term t="stream">stream</Term>**. But it still runs on TCP, so one lost packet freezes **every** stream (head-of-line blocking again).
+- **HTTP/3** (2022): runs on **<Term t="quic">QUIC</Term>**, a newer protocol built on top of UDP. QUIC adds its own reliability **per stream**, so a lost packet only delays the stream it belongs to. It also merges the connection and TLS handshakes into one round trip.
 
 | | HTTP/1.1 | HTTP/2 | HTTP/3 |
 |---|---|---|---|
 | Runs over | TCP | TCP | **QUIC over UDP** |
 | Requests per connection | One at a time | **Many at once** (multiplexed streams) | Many at once |
-| Headers | Plain text, repeated every time | Compressed (HPACK) | Compressed (QPACK) |
+| Headers | Plain text, repeated every time | Compressed (<Term t="header-compression">HPACK</Term>) | Compressed (QPACK) |
 | Head-of-line blocking | Yes, per connection, so browsers open ~6 connections per site | Fixed at HTTP level, **but one lost TCP packet still stalls all streams** | **Fixed**: loss on one stream doesn't block others |
 | Handshake before first request | TCP + TLS (2 RTT) | TCP + TLS (2 RTT) | **1 RTT** (0 RTT on repeat visits) |
-| Changing networks (Wi-Fi → 4G) | Connection breaks | Connection breaks | **Survives** (connection IDs, not IP:port) |
+| Changing networks (Wi-Fi → 4G) | Connection breaks | Connection breaks | **Survives** (connections have an ID, not tied to your IP) |
 
-For interviews: say **HTTP/2** between services and to browsers by default; mention **HTTP/3** when the users are on mobile or lossy networks.
+For interviews: say **HTTP/2** between services and to browsers by default; mention **HTTP/3** when the users are on mobile or patchy networks.
 
 ### Keep-alive and connection pooling
 
-Handshakes are expensive, so **don't repeat them**. HTTP keep-alive leaves the connection open for the next request. Between your own services, use a **connection pool**: a set of open connections that requests borrow and return. Databases need this too: opening a Postgres connection can take several milliseconds and real memory on the server.
+Handshakes are expensive, so **don't repeat them**.
+
+- **<Term t="keep-alive">Keep-alive</Term>:** after a response, leave the connection open so the next request can reuse it.
+- **<Term t="connection-pool">Connection pool</Term>:** between your own services, keep a set of connections already open. A request borrows one, uses it, and hands it back, like borrowing a pen from a cup instead of buying a new one each time.
+
+Databases need this too: opening a new connection to Postgres can take several milliseconds and uses real memory on the database server.
 
 <Soundbite>
 "Clients resolve our domain through GeoDNS, so they land on the nearest region. HTTPS terminates at the load balancer, which keeps long-lived HTTP/2 connections to the app servers. Internally, services use connection pools, so we don't pay TCP and TLS handshakes on every call."
@@ -168,8 +237,8 @@ Handshakes are expensive, so **don't repeat them**. HTTP keep-alive leaves the c
 You rarely get a "networking question". It shows up as small decisions inside a bigger design:
 
 - **"How do users in another continent get fast responses?"** → GeoDNS to the nearest region, plus a CDN for static content.
-- **"How do you fail over a region?"** → DNS health checks with short TTLs, or anycast IPs.
-- **"Video calls / multiplayer game?"** → UDP (WebRTC uses it), accept some loss.
+- **"How do you fail over a region?"** → DNS health checks with short TTLs, or <Term t="anycast">anycast</Term> IPs.
+- **"Video calls / multiplayer game?"** → UDP (<Term t="webrtc">WebRTC</Term>, the browser's calling technology, uses it), accept some loss.
 - **"Why is the first request slow?"** → DNS + TCP + TLS round trips; fix with connection reuse, CDN edge termination, HTTP/3.
 - **"Where does HTTPS end?"** → TLS termination at the load balancer.
 

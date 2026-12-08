@@ -14,6 +14,7 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 "Back-of-envelope" means **rough math you could do on the back of an envelope**. No calculator, no exact answers. The goal is to know whether you're dealing with **10 requests per second or 1 million**, because those two need completely different designs.
 
@@ -21,8 +22,8 @@ import FollowUps from '../../../../components/lesson/FollowUps.astro';
 
 Estimates answer questions like:
 
-- Does this fit on **one database**, or do we need to **split the data** across many?
-- Do we need a **cache**?
+- Does this fit on **one <Term t="database">database</Term>**, or do we need to **split the data** across many machines (<Term t="sharding">sharding</Term>)?
+- Do we need a **<Term t="cache">cache</Term>**, a fast in-memory copy of popular data?
 - How many **servers** do we need?
 - Will storage cost **gigabytes or petabytes**?
 
@@ -30,10 +31,10 @@ An estimate is only useful if it **leads to a decision**. Always end with "…so
 
 ## The four numbers you'll calculate
 
-1. **QPS** (queries per second): how many requests hit the system each second.
-2. **Peak QPS**: traffic isn't flat. Evenings and events cause spikes.
+1. **<Term t="qps">QPS</Term>** (queries per second): how many requests hit the system each second. A "query" here just means any request: loading a feed, posting a photo, sending a message.
+2. **Peak QPS**: traffic isn't flat. Evenings, sales and cricket matches cause spikes, and the system must survive the busiest moment, not the average one.
 3. **Storage**: how much data piles up over the years.
-4. **Bandwidth**: how many bytes per second flow in and out.
+4. **<Term t="bandwidth">Bandwidth</Term>**: how many bytes per second flow in and out over the network.
 
 ## Shortcut 1: a day is about 100,000 seconds
 
@@ -56,6 +57,8 @@ Memorise this table. **1M per day ≈ 10 per second.** Everything else scales fr
 | MB | 10⁶ | A photo, a minute of MP3 audio |
 | GB | 10⁹ | A movie in low quality |
 | TB | 10¹² | A large single-server database |
+
+A **byte** is one character of plain text. Everything else is just "a thousand of the previous one".
 | PB | 10¹⁵ | Big company territory: many machines |
 
 Useful object sizes to assume:
@@ -64,27 +67,29 @@ Useful object sizes to assume:
 |---|---|
 | A user ID, timestamp, small number | 8 bytes |
 | A tweet / short post with metadata | ~1 KB |
-| A row in a typical SQL table | 100 bytes – 1 KB |
+| A <Term t="row">row</Term> in a typical <Term t="sql">SQL</Term> table | 100 bytes – 1 KB |
 | A compressed photo | 200 KB – 2 MB |
 | One minute of HD video | ~50–100 MB |
 
 ## Shortcut 3: what one machine can do
 
-These are **rough** numbers for a normal modern server. They tell you when you need more than one.
+These are **rough** numbers for a normal modern server. They tell you when you need more than one. You don't need to know these tools yet; just remember the sizes.
 
 | Component | Handles about |
 |---|---|
 | Web/app server (simple API) | 1,000 – 10,000 requests/sec |
-| SQL database (simple indexed reads) | 10,000 – 50,000 reads/sec; fewer writes |
-| Redis / Memcached | 100,000+ operations/sec |
-| A single server's disk | Several TB comfortably |
-| A single server's RAM | 64 GB – 1 TB |
+| SQL database (simple <Term t="index">indexed</Term> reads) | 10,000 – 50,000 reads/sec; fewer writes |
+| <Term t="redis">Redis</Term> / <Term t="memcached">Memcached</Term> (in-memory caches) | 100,000+ operations/sec |
+| A single server's <Term t="disk">disk</Term> | Several TB comfortably |
+| A single server's <Term t="ram">RAM</Term> | 64 GB – 1 TB |
 
-So if your estimate says 400,000 reads/sec, you know right away: **one database can't do it; you need caching and/or replicas.** That's the decision the estimate drives.
+So if your estimate says 400,000 reads/sec, you know right away: **one database can't do it; you need caching and/or <Term t="replica">replicas</Term>** (extra copies of the database that share the reads). That's the decision the estimate drives.
 
 For how *fast* each of these is (RAM vs disk vs network), see the 3D latency tower in the [caching lesson](/hld/building-blocks/caching/#why-caching-works-the-speed-gap).
 
 ## The formulas
+
+In words first: count how many things happen per day, divide by seconds in a day to get per second, multiply by a spike factor, and multiply by size to get bytes.
 
 ```text
 Daily requests       = Daily active users (DAU) × actions per user per day
@@ -95,24 +100,26 @@ Total storage        = Storage per day × 365 × years × copies (usually 3)
 Bandwidth            = QPS × size of one response
 ```
 
+Why **3 copies** for storage? Real systems keep each piece of data on about three machines (<Term t="replication">replication</Term>), so a dead disk never loses anything. Triple the storage is the price of <Term t="durability">durability</Term>.
+
 ## Worked example: a Twitter-like app
 
-Assume: **200M daily active users**, each posts **2 tweets** a day and reads their timeline enough to view **200 tweets** a day (100 reads per write). A tweet is **~1 KB** with metadata. Keep data **5 years**, with **3 copies**.
+Assume: **200M <Term t="dau">daily active users</Term>**, each posts **2 tweets** a day and reads their timeline enough to view **200 tweets** a day (100 reads per write). A tweet is **~1 KB** with metadata. Keep data **5 years**, with **3 copies**.
 
 **Writes:**
 200M × 2 = 400M tweets/day → 400M ÷ 10⁵ = **4,000 writes/sec**. Peak (×3) ≈ **12,000/sec**.
 
 **Reads:**
 4,000 × 100 = **400,000 reads/sec**. Peak ≈ **1.2M/sec**.
-→ *Decision:* no single database can serve that. **Heavy caching is a must**, and timelines should be pre-computed.
+→ *Decision:* no single database can serve that. **Heavy caching is a must**, and timelines should be pre-computed (built ahead of time, so reading one is a single fast lookup).
 
 **Storage:**
 400M × 1 KB = 400 GB/day. × 365 ≈ 146 TB/year. × 5 years ≈ 730 TB. × 3 copies ≈ **~2 PB**.
-→ *Decision:* data must be **split (sharded)** across many machines. Media (images/video) goes in object storage like S3, not the database.
+→ *Decision:* data must be **split (sharded)** across many machines. Media (images/video) goes in <Term t="object-storage">object storage</Term> like <Term t="s3">Amazon S3</Term>, not the database.
 
 **Bandwidth (reads):**
 400,000 × 1 KB = **400 MB/s** of tweet text going out, before images.
-→ *Decision:* images and video must go through a **CDN**.
+→ *Decision:* images and video must go through a **<Term t="cdn">CDN</Term>**, servers around the world that hold copies close to users.
 
 Notice how every number ended with a decision. That's what interviewers want to see.
 
@@ -156,7 +163,7 @@ Things to notice while you play:
 - **Numbers with no decision.** "So that's 4,000 QPS." *…and?*
 - **Forgetting peak traffic.** Systems must survive the peak, not the average.
 - **Forgetting replication** in storage. Data is usually stored 3 times.
-- **Mixing bits and bytes.** Network speeds are often in bits (Gbps); storage in bytes. 1 byte = 8 bits.
+- **Mixing bits and bytes.** Network speeds are often in bits (Gbps = billions of bits per second); storage in bytes. 1 byte = 8 bits, so a 10 Gbps link moves about 1.25 GB per second.
 - **Spending 10 minutes here.** It's a 2–3 minute step.
 :::
 

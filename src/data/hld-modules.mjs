@@ -6,6 +6,12 @@
  */
 export const HLD_MODULES = [
 	{
+		id: 'basics',
+		label: 'Start: how apps work',
+		blurb: 'Clients, servers, IPs, packets, APIs and databases: everything the other lessons assume.',
+		lessons: ['hld/foundations/basics'],
+	},
+	{
 		id: 'foundations',
 		label: 'Foundations',
 		blurb: 'How the round runs, and turning vague scale into numbers.',

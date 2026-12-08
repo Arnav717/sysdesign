@@ -1008,3 +1008,79 @@ pre:hover,
 		scrollbar-color: auto;
 	}
 }
+
+/* ── Glossary terms (<Term>) ───────────────────────────────────────────
+ * Dotted underline in the text; one shared tooltip appended to <body>. */
+.sd-term {
+	text-decoration: underline dotted var(--sd-faint);
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 0.22em;
+	cursor: help;
+	border-radius: 3px;
+	transition: text-decoration-color 0.15s var(--sd-ease), background-color 0.15s var(--sd-ease);
+}
+.sd-term:hover,
+.sd-term[aria-expanded='true'] {
+	text-decoration-color: var(--sd-accent);
+	background: rgba(82, 168, 255, 0.08);
+}
+.sd-term:focus-visible {
+	outline: 2px solid var(--sd-accent);
+	outline-offset: 2px;
+}
+.sd-tip {
+	position: fixed;
+	z-index: 1000;
+	width: max-content;
+	max-width: min(20rem, calc(100vw - 16px));
+	padding: 0.625rem 0.75rem 0.7rem;
+	background: var(--sd-panel-2);
+	border: 1px solid var(--sd-line-strong);
+	border-radius: var(--sd-radius);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+	font-size: 0.8125rem;
+	line-height: 1.55;
+	color: var(--sd-text);
+	text-align: start;
+	opacity: 0;
+	visibility: hidden;
+	transform: translateY(4px);
+	transition: opacity 0.12s var(--sd-ease), transform 0.12s var(--sd-ease), visibility 0s linear 0.12s;
+	pointer-events: none;
+}
+.sd-tip[data-side='below'] {
+	transform: translateY(-4px);
+}
+.sd-tip[data-open='true'] {
+	opacity: 1;
+	visibility: visible;
+	transform: none;
+	transition: opacity 0.12s var(--sd-ease), transform 0.12s var(--sd-ease);
+	pointer-events: auto;
+}
+.sd-tip .sd-tip-title {
+	display: block;
+	font-weight: 600;
+	color: var(--sd-white);
+	margin-bottom: 0.2rem;
+}
+.sd-tip .sd-tip-def {
+	display: block;
+}
+.sd-tip .sd-tip-link {
+	display: inline-block;
+	margin-top: 0.4rem;
+	color: var(--sd-accent);
+	text-decoration: none;
+	font-weight: 500;
+}
+.sd-tip .sd-tip-link:hover {
+	text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+	.sd-tip,
+	.sd-tip[data-open='true'] {
+		transition: none;
+		transform: none;
+	}
+}

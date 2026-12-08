@@ -15,14 +15,19 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 When the interviewer says *"Design Twitter"*, the worst thing you can do is start drawing boxes. The best candidates follow the **same plan every time**. A plan stops you from forgetting important parts, keeps you on time, and shows the interviewer that you work in an organised way.
 
 This lesson gives you that plan. Every HLD problem in this course uses it.
 
+:::note[New to all this?]
+This is the first real lesson, but it describes the whole interview, so it mentions tools you'll only learn later: caches, load balancers, queues. **You don't need to understand them yet.** Focus on the order of the steps. Every dotted word has a one-line explanation: hover or tap it. If client, server and API are new words too, start with [Lesson 0](/hld/foundations/basics/).
+:::
+
 ## The plan at a glance
 
-Seven steps, in order. Click each block to see what to do in it.
+Seven steps, in order. Click each block to see what to do in it. A typical round lasts 45 minutes.
 
 <Timeline
 	client:visible
@@ -42,7 +47,7 @@ The minutes are a guide, not a rule. In a 60-minute round, give the extra time t
 
 ## Step 1: Requirements
 
-The question is vague on purpose. Your first job is to make it clear. Split requirements into two kinds.
+The question is vague on purpose. "Design Twitter" could mean a hundred features. Your first job is to make it clear by asking questions. Split what you learn into two kinds of requirements.
 
 ### Functional requirements: what the system *does*
 
@@ -59,18 +64,18 @@ Why cut so much? You have 45 minutes. A complete design of 3 features beats a ha
 
 ### Non-functional requirements: how *well* it does it
 
-These are qualities of the system. They are what make design interesting, because they force trade-offs.
+These are qualities of the system rather than features: how fast, how big, how reliable. They are what make design interesting, because they pull against each other and force trade-offs (choices where you gain one thing by giving up another).
 
 | Quality | Question to ask | Example answer |
 |---|---|---|
-| **Scale** | How many users? How many per day? | 500M users, 200M daily active |
-| **Latency** | How fast must it feel? | Timeline loads in under 200 ms |
-| **Availability** | Can it ever be down? | Must stay up; 99.99% |
-| **Consistency** | Must everyone see the latest data instantly? | A tweet can take a few seconds to show up for followers. That's fine. |
-| **Durability** | Can we ever lose data? | Never lose a posted tweet |
-| **Read vs write** | Is it read-heavy or write-heavy? | Very read-heavy: about 100 reads per write |
+| **Scale** | How many users? How many per day? | 500M users, 200M <Term t="dau">daily active</Term> |
+| **<Term t="latency">Latency</Term>** | How fast must it feel? | Timeline loads in under 200 ms |
+| **<Term t="availability">Availability</Term>** | Can it ever be down? | Must stay up; 99.99% (about 53 minutes of downtime a year) |
+| **<Term t="consistency">Consistency</Term>** | Must everyone see the latest data instantly? | A tweet can take a few seconds to show up for followers. That's fine. |
+| **<Term t="durability">Durability</Term>** | Can we ever lose data? | Never lose a posted tweet |
+| **Read vs write** | Do users mostly look at data (read) or create it (write)? | Very <Term t="read-heavy">read-heavy</Term>: about 100 reads per write |
 
-The **consistency** question is the most important one. Many systems are fine with **eventual consistency** (data shows up a bit late), and that freedom lets you use caches and replicas everywhere. A bank balance or a seat booking is not fine with that. Knowing which one you're designing changes everything.
+The **consistency** question is the most important one. Big systems keep **copies** of data in many places, and copies take a moment to update. Many systems are fine with **eventual consistency**: data shows up a bit late, but everyone gets it within seconds. That freedom lets you use <Term t="cache">caches</Term> and <Term t="replica">replicas</Term> (extra copies of the database) everywhere. A bank balance or a seat booking is not fine with that. Knowing which one you're designing changes everything.
 
 <Soundbite>
 "Before I design anything, I'd like to agree on scope. I'll focus on posting, following, and the home timeline. For non-functional requirements, I'm assuming it's very read-heavy, latency should be low for the timeline, and it's OK if a new tweet takes a few seconds to appear, so we can favour availability over strict consistency. Does that sound right?"
@@ -78,7 +83,7 @@ The **consistency** question is the most important one. Many systems are fine wi
 
 ## Step 2: Estimates
 
-Quick math turns "lots of users" into numbers that guide your choices. You want three numbers: **requests per second (QPS)**, **storage**, and sometimes **bandwidth**.
+Quick math turns "lots of users" into numbers that guide your choices. You want three numbers: **requests per second (<Term t="qps">QPS</Term>)**, **storage**, and sometimes **<Term t="bandwidth">bandwidth</Term>**.
 
 > 200M daily users × 2 tweets each = 400M tweets/day. A day is about 100,000 seconds, so that's about **4,000 writes per second**. With 100 reads per write, that's **400,000 reads per second**. That much read traffic needs caching.
 
@@ -88,7 +93,7 @@ The [estimation lesson](/hld/foundations/estimation/) teaches the shortcuts and 
 
 ## Step 3: Core entities
 
-List the main things your system stores. Names first, details later.
+List the main things your system stores. These usually become tables in your <Term t="database">database</Term>. Names first, details later.
 
 For Twitter: **User**, **Tweet**, **Follow** (who follows whom).
 
@@ -96,7 +101,7 @@ This takes one minute and gives you shared words with the interviewer for the re
 
 ## Step 4: API
 
-Define how clients talk to your system. One endpoint per core feature is enough. REST is the default choice unless there's a reason for something else.
+Define how clients talk to your system: the <Term t="api">API</Term>. Each kind of request it accepts is an <Term t="endpoint">endpoint</Term>, and one endpoint per core feature is enough. Use the <Term t="rest">REST</Term> style unless there's a reason for something else: things are URLs, and the HTTP method says what to do with them.
 
 ```http
 POST /v1/tweets                 body: { text, mediaIds[] }     → 201 { tweetId }
@@ -104,17 +109,23 @@ POST /v1/users/{id}/follow                                     → 204
 GET  /v1/timeline?cursor=abc&limit=20                          → 200 { tweets[], nextCursor }
 ```
 
+How to read it, line by line:
+
+- `POST /v1/tweets` **creates** a tweet. The <Term t="http-body">body</Term> carries the text and any uploaded media. The server answers `201` (Created) with the new tweet's ID.
+- `POST /v1/users/{id}/follow` follows the user with that ID. `204` means "done, nothing to send back".
+- `GET /v1/timeline` **reads** the home timeline, 20 tweets at a time. `200` means OK, and the reply includes the tweets plus a `nextCursor` to fetch the next 20.
+
 Small things that score points:
 
-- **The user comes from the auth token**, not the request body. Never trust `userId` in the body.
-- **Paginate lists with a cursor**, not page numbers. Page numbers break when new items arrive.
-- **Version your API** (`/v1/`) so you can change it later.
+- **The user comes from the <Term t="auth-token">auth token</Term>**, not the request body. Never trust `userId` in the body: anyone could put someone else's ID there.
+- **<Term t="pagination">Paginate</Term> lists with a <Term t="cursor">cursor</Term>**, not page numbers. Page numbers break when new items arrive: everything shifts down, and users see duplicates.
+- **Version your API** (`/v1/`) so you can change it later without breaking old apps still in people's phones.
 
 ## Step 5: High-level design
 
-Now draw. Go **one functional requirement at a time**, and make each one work before moving on. Start with the simplest design that works, even if it won't scale. You'll fix scale in step 6.
+Now draw boxes (clients, <Term t="service">services</Term>, databases) and arrows (requests between them). Go **one functional requirement at a time**, and make each one work before moving on. Start with the simplest design that works, even if it won't scale. You'll fix scale in step 6.
 
-The most powerful habit here is to **walk a real request through your diagram**. It proves the design works and makes gaps obvious. Watch one:
+The most powerful habit here is to **walk a real request through your diagram**. It proves the design works and makes gaps obvious. Watch one. It uses two tools you'll meet properly later: a <Term t="load-balancer">load balancer</Term> that spreads requests across servers, and a <Term t="cache">cache</Term> (here <Term t="redis">Redis</Term>) that keeps recent answers in fast memory:
 
 <FlowAnimation
 	client:visible
@@ -133,7 +144,7 @@ The most powerful habit here is to **walk a real request through your diagram**.
 		{ caption: 'The app calls GET /v1/timeline with the user’s auth token.', from: 'client', to: 'lb', label: 'GET /timeline' },
 		{ caption: 'The load balancer picks one of many identical timeline servers.', from: 'lb', to: 'api' },
 		{ caption: 'The service first asks the cache: “Do you have this user’s timeline?”', from: 'api', to: 'cache', label: 'get timeline:42' },
-		{ caption: 'Cache miss. Nothing stored yet.', from: 'cache', to: 'api', tone: 'red', label: 'miss', badges: { cache: { text: 'MISS', tone: 'red' } } },
+		{ caption: 'Cache miss: the cache has nothing stored for this user yet.', from: 'cache', to: 'api', tone: 'red', label: 'miss', badges: { cache: { text: 'MISS', tone: 'red' } } },
 		{ caption: 'So the service reads recent tweets from people the user follows, from the database.', from: 'api', to: 'db', tone: 'amber', label: 'query' },
 		{ caption: 'The database returns the tweets. This is the slow step (milliseconds, not microseconds).', from: 'db', to: 'api', tone: 'amber', label: '20 tweets' },
 		{ caption: 'The service saves the result in the cache, so the next request is fast.', from: 'api', to: 'cache', tone: 'green', label: 'set' },
@@ -150,22 +161,24 @@ Your simple design works but won't meet the non-functional requirements yet. Now
 How to find what to dive into:
 
 1. **Go back to your non-functional requirements.** "We said timeline in under 200 ms. Right now we query the database on every request. At 400K reads/sec, that won't work."
-2. **Look for single points of failure.** "If this one database dies, everything stops."
-3. **Look for hot spots.** "A celebrity with 100M followers posts a tweet. What happens?"
+2. **Look for <Term t="spof">single points of failure</Term>.** "If this one database dies, everything stops."
+3. **Look for <Term t="hot-spot">hot spots</Term>.** "A celebrity with 100M followers posts a tweet. What happens?"
 4. **Ask the interviewer.** "I see three areas worth going deeper: timeline speed, celebrity posts, and storage growth. Which interests you most?"
 
-Typical deep-dive topics, which the building-block lessons cover one by one:
+Typical deep-dive topics, which the building-block lessons cover one by one. Don't worry if the tools are new: that's what the rest of the course is for.
 
 | Problem you spot | Tools that usually fix it |
 |---|---|
-| Too many reads | [Caching](/hld/building-blocks/caching/), read replicas, CDN |
-| Too many writes / too much data | Sharding, [consistent hashing](/hld/building-blocks/consistent-hashing/) |
-| Slow work in the request path | Message queues, async workers |
-| One server fails, everything fails | Replication, load balancing, failover |
-| Traffic spikes / abuse | Rate limiting, queues as buffers |
-| Duplicate actions on retry | Idempotency keys |
+| Too many reads | [Caching](/hld/building-blocks/caching/), <Term t="replica">read replicas</Term>, <Term t="cdn">CDN</Term> |
+| Too many writes / too much data | <Term t="sharding">Sharding</Term>, [consistent hashing](/hld/building-blocks/consistent-hashing/) |
+| Slow work in the request path | <Term t="message-queue">Message queues</Term>, <Term t="worker">async workers</Term> |
+| One server fails, everything fails | <Term t="replication">Replication</Term>, load balancing, <Term t="failover">failover</Term> |
+| Traffic spikes / abuse | <Term t="rate-limiting">Rate limiting</Term>, queues as buffers |
+| Duplicate actions on retry | <Term t="idempotency">Idempotency keys</Term> |
 
 For each dive, **compare at least two options** and pick one with a reason tied to the requirements. That's what "discussing trade-offs" means.
+
+Here's what that sounds like for Twitter's timeline. The problem is **<Term t="fan-out">fan-out</Term>**: one tweet has to show up in the timeline of every follower. You can do that work when the tweet is **posted** (copy it into every follower's timeline straight away) or when a timeline is **read** (collect tweets from everyone the user follows, on the spot).
 
 <Soundbite>
 "We have two options for building timelines. Fan-out on write pre-computes each follower's timeline when someone posts, so reads are instant but celebrity posts are expensive. Fan-out on read builds the timeline when you open the app, which is cheap for writes but slow for reads. Since we're 100× read-heavy, I'll fan-out on write for normal users, and handle celebrities with fan-out on read as a special case."
@@ -177,8 +190,8 @@ Use the last few minutes to show ownership:
 
 - **Summarise** in 2–3 sentences.
 - **Failures:** "If a cache node dies, requests fall through to the database. It'll be slower but still correct."
-- **Monitoring:** "I'd alert on p99 latency, error rate, and queue depth."
-- **Next steps:** "With more time, I'd look at multi-region and search."
+- **<Term t="monitoring">Monitoring</Term>:** "I'd alert on <Term t="p99">p99 latency</Term>, error rate, and <Term t="queue-depth">queue depth</Term>."
+- **Next steps:** "With more time, I'd look at <Term t="multi-region">multi-region</Term> and search."
 
 ## How it changes by level
 
@@ -201,8 +214,8 @@ Use the last few minutes to show ownership:
 
 :::caution[Mistakes interviewers see all the time]
 - **Skipping requirements** and designing the wrong thing.
-- **Gold-plating early:** adding Kafka, microservices and sharding to the first diagram. Start simple, then scale.
-- **Buzzwords without reasons.** "I'll use Cassandra." *Why?* Always finish the sentence with "because…".
+- **Gold-plating early:** adding <Term t="kafka">Kafka</Term>, <Term t="microservices">microservices</Term> and sharding to the first diagram. Start simple, then scale.
+- **Buzzwords without reasons.** "I'll use <Term t="cassandra">Cassandra</Term>." *Why?* Always finish the sentence with "because…".
 - **Going silent while thinking.** Think out loud, even if it's messy.
 - **Never checking in.** Ask "Does this make sense so far?" every 5–10 minutes.
 - **Running out of time** before any deep dive. Keep steps 1–4 under 15 minutes.

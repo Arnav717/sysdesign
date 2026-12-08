@@ -20,7 +20,7 @@ const modules = HLD_MODULES.map((m, i) => {
 			priority: e.data.priority ?? 'good-to-know',
 		}));
 	const practice = m.practice && docs.get(m.practice) ? `/${m.practice}/` : undefined;
-	return { ...m, n: String(i + 1).padStart(2, '0'), lessons, practice, minutes: lessons.reduce((s, l) => s + l.minutes, 0) };
+	return { ...m, n: String(i).padStart(2, '0'), lessons, practice, minutes: lessons.reduce((s, l) => s + l.minutes, 0) };
 });
 const all = modules.flatMap((m) => m.lessons);
 const total = all.length;
