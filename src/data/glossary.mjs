@@ -913,6 +913,151 @@ export const GLOSSARY = {
 		def: 'MongoDB\'s name for followers: replicas that copy the primary and can serve (possibly slightly stale) reads.',
 	},
 
+	// ── Async and reliability ────────────────────────────────────────────
+	producer: {
+		term: 'Producer / consumer',
+		def: 'The producer is the program that puts messages into a queue; the consumer is the one that takes them out and does the work.',
+		link: '/hld/building-blocks/message-queues/',
+	},
+	broker: {
+		term: 'Broker',
+		def: 'The server that runs the queue: it receives messages from producers, stores them, and hands them to consumers. Kafka, RabbitMQ and SQS are brokers.',
+		link: '/hld/building-blocks/message-queues/',
+	},
+	sqs: {
+		term: 'SQS / SNS',
+		def: 'Amazon\'s managed messaging services. SQS is a simple work queue; SNS is pub/sub that copies each message to every subscriber.',
+	},
+	rabbitmq: {
+		term: 'RabbitMQ',
+		def: 'A popular open-source message broker for job queues, with flexible routing rules and per-message acknowledgements.',
+	},
+	celery: {
+		term: 'Celery',
+		def: 'A Python library for running background jobs from a queue (often RabbitMQ or Redis), e.g. sending emails after a signup.',
+	},
+	'gcp-pubsub': {
+		term: 'Google Pub/Sub',
+		def: 'Google Cloud\'s managed pub/sub messaging service.',
+	},
+	'kafka-like': {
+		term: 'Kinesis / Pulsar / Redpanda',
+		def: 'Alternatives to Kafka for event streams: Kinesis is Amazon\'s managed one, Pulsar is open source from Yahoo, Redpanda is a Kafka-compatible rewrite.',
+	},
+	'consumer-group': {
+		term: 'Consumer group',
+		def: 'In Kafka, a team of consumers sharing one job. Each message goes to one member of the group; different groups each get their own copy of every message.',
+		link: '/hld/building-blocks/message-queues/#kafka-in-detail',
+	},
+	retention: {
+		term: 'Retention',
+		def: 'How long stored messages or data are kept before being deleted, e.g. 7 days.',
+	},
+	acks: {
+		term: 'acks=all',
+		def: 'A Kafka producer setting: wait until the message is saved on the leader and all in-sync followers before treating it as sent, so losing one broker loses nothing.',
+	},
+	dlq: {
+		term: 'Dead-letter queue (DLQ)',
+		def: 'A side queue where messages go after failing too many times, so they stop blocking the main queue and a human can inspect them.',
+		link: '/hld/building-blocks/message-queues/#retries-and-dead-letter-queues',
+	},
+	'poison-message': {
+		term: 'Poison message',
+		def: 'A message that makes the consumer fail every time it\'s processed (bad data, a bug). Retrying it forever blocks everything behind it.',
+	},
+	'consumer-lag': {
+		term: 'Consumer lag',
+		def: 'How far behind consumers are: the number of messages produced but not yet processed. Growing lag means consumers can\'t keep up.',
+	},
+	'dual-write': {
+		term: 'Dual write',
+		def: 'Writing the same change to two systems (a database and a queue) as two separate steps. A crash in between leaves them disagreeing.',
+		link: '/hld/building-blocks/message-queues/#the-dual-write-problem',
+	},
+	outbox: {
+		term: 'Outbox pattern',
+		def: 'Save the event in an "outbox" table in the same database transaction as the data change; a separate process then publishes outbox rows to the queue. Both happen or neither does.',
+		link: '/hld/building-blocks/message-queues/#the-dual-write-problem',
+	},
+	temporal: {
+		term: 'Workflow engine (Temporal, Step Functions)',
+		def: 'A service that runs long multi-step processes for you (pay → ship → notify), remembering where each one is, with timers and retries built in.',
+	},
+	'fire-and-forget': {
+		term: 'Fire-and-forget',
+		def: 'Send a message and don\'t wait for or check any confirmation. Fast, but if it\'s lost, nobody knows.',
+	},
+	'load-levelling': {
+		term: 'Load levelling',
+		def: 'Using a queue as a buffer so a sudden spike of work is processed at a steady rate, instead of overwhelming the workers.',
+	},
+	otp: {
+		term: 'OTP',
+		def: 'One-time password: the short code sent by SMS or email to confirm a login or payment. Each SMS costs money, so OTP endpoints are a favourite abuse target.',
+	},
+	scraping: {
+		term: 'Scraping',
+		def: 'A bot downloading pages or API data in bulk, e.g. copying all your product prices. Often unwanted and heavy on servers.',
+	},
+	llm: {
+		term: 'LLM',
+		def: 'Large language model, like the AI behind chatbots. Each call to a hosted LLM costs money and takes seconds, so they are rate-limited carefully.',
+	},
+	middleware: {
+		term: 'Middleware',
+		def: 'Code that runs on every request before (or after) your main handler, e.g. checking auth, logging, or rate limiting, without repeating it in each endpoint.',
+	},
+	kong: {
+		term: 'Kong',
+		def: 'A popular open-source API gateway built on Nginx, with plugins for auth, rate limiting and logging.',
+	},
+	'fail-open': {
+		term: 'Fail open vs fail closed',
+		def: 'When a safety check itself breaks: fail open = let everything through (stay up, lose protection); fail closed = block everything (stay safe, cause an outage).',
+		link: '/hld/building-blocks/rate-limiting/#distributed-rate-limiting',
+	},
+	downstream: {
+		term: 'Downstream / upstream',
+		def: 'Downstream: the services your service calls. Upstream: the ones that call you. Requests flow downstream; responses flow back up.',
+	},
+	lua: {
+		term: 'Lua script (in Redis)',
+		def: 'A small program sent to Redis that runs as one atomic step: no other command can run in the middle, so check-then-update is safe.',
+	},
+	thread: {
+		term: 'Thread',
+		def: 'One line of execution inside a program. A server handles many requests at once by running many threads; each blocked thread is one fewer available for new requests.',
+	},
+	'side-effect': {
+		term: 'Side effect',
+		def: 'A change an operation makes in the outside world: charging a card, sending an SMS, writing a row. Reading data has no side effect; these do.',
+	},
+	'payment-gateways': {
+		term: 'Razorpay / Adyen',
+		def: 'Payment companies (Razorpay is big in India, Adyen in Europe) whose APIs, like Stripe\'s, use idempotency keys.',
+	},
+	deadline: {
+		term: 'Deadline',
+		def: 'An absolute time by which the whole request must finish. Each downstream call gets only the time that\'s left, so nobody works on an answer the user has stopped waiting for.',
+	},
+	p95: {
+		term: 'p95',
+		def: '95th percentile: 95 of 100 requests are faster than this. Like p99, a way to describe the slow end of response times.',
+	},
+	'resilience-libs': {
+		term: 'Resilience4j / Polly',
+		def: 'Libraries (Java and .NET) that add circuit breakers, retries, timeouts and bulkheads to your code.',
+	},
+	'service-mesh': {
+		term: 'Service mesh (Istio, Envoy)',
+		def: 'A proxy placed next to every service that handles retries, timeouts, encryption and metrics for all calls between services, so app code doesn\'t have to.',
+	},
+	'thread-pool': {
+		term: 'Thread pool',
+		def: 'A fixed set of threads that tasks borrow and return. When all are busy, new tasks wait, which caps how much one kind of work can grab.',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

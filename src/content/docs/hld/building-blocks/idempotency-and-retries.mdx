@@ -14,8 +14,9 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-In a distributed system, calls fail all the time: timeouts, dropped connections, a server restarting mid-request. The natural fix is to **try again**. But retrying is only safe if doing something **twice** has the same result as doing it **once**.
+In a distributed system (one made of many machines talking over a network), calls fail all the time: <Term t="timeout">timeouts</Term>, dropped connections, a server restarting mid-request. The natural fix is to **try again**. But retrying is only safe if doing something **twice** has the same result as doing it **once**.
 
 You tap "Pay ₹499". The request reaches the server, the payment goes through, and then your phone loses signal before the reply arrives. The app sees a timeout. **Did the payment happen?** The app can't know. If it retries and the server charges again, you've paid twice.
 
@@ -38,7 +39,7 @@ Some operations are naturally idempotent. For the rest (creating things, moving 
 
 ## Idempotency keys
 
-The client generates a unique ID **for the action** (not for the attempt) and sends it with every retry. Stripe, Razorpay, Adyen and most payment APIs work this way.
+The client generates a unique ID **for the action** (not for the attempt) and sends it with every retry. The server remembers which keys it has already handled; a repeat key gets the saved answer instead of doing the work again. Like a token number at a bank counter: showing the same token twice doesn't get you served twice. <Term t="stripe">Stripe</Term>, <Term t="payment-gateways">Razorpay, Adyen</Term> and most payment APIs work this way.
 
 <FlowAnimation
 	client:visible
@@ -66,21 +67,21 @@ The client generates a unique ID **for the action** (not for the attempt) and se
 
 Implementation details interviewers probe:
 
-- **Claim the key atomically:** a unique constraint (or `SET key NX` in Redis), so two concurrent retries can't both proceed.
+- **Claim the key <Term t="atomic">atomically</Term>:** a unique <Term t="constraint">constraint</Term> (or `SET key NX` in Redis, which only sets the key if it doesn't exist yet), so two <Term t="concurrent">concurrent</Term> retries can't both proceed.
 - **Handle "in progress":** if a retry arrives while the first attempt is still running, return `409 Conflict` or wait, but don't start a second charge.
 - **Store the response**, not just "seen", so the retry gets the same answer (same payment ID).
 - **Check the request matches:** same key with a different amount is a client bug; reject it.
 - **Expire keys** after a reasonable time (Stripe keeps them about 24 hours).
-- **Keep the key and the side effect consistent:** ideally in the same database transaction. When the side effect is external (the bank), pass the key **downstream** too, so the bank deduplicates as well.
+- **Keep the key and the <Term t="side-effect">side effect</Term> consistent:** ideally in the same database transaction. When the side effect is external (the bank), pass the key **downstream** too, so the bank deduplicates as well.
 
 The same idea works for **message consumers**: use the event's ID as the key, so a redelivered message is skipped ([message queues](/hld/building-blocks/message-queues/)).
 
 ## Timeouts: the first line of defence
 
-Every network call needs a **timeout**. Without one, a hung dependency holds your threads and connections forever, and soon your service hangs too.
+Every network call needs a **timeout**. Without one, a hung dependency (a service you call) holds your <Term t="thread">threads</Term> and connections forever, and soon your service hangs too.
 
-- Set timeouts from the dependency's normal latency, e.g. a bit above its **p99**.
-- Use a **deadline** for the whole request (say 2 s) and pass the remaining time downstream, so inner calls don't keep working after the user has given up. gRPC does this natively.
+- Set timeouts from the dependency's normal latency, e.g. a bit above its **<Term t="p99">p99</Term>**.
+- Use a **<Term t="deadline">deadline</Term>** for the whole request (say 2 s) and pass the remaining time downstream, so inner calls don't keep working after the user has given up. gRPC does this natively.
 - Remember that a timeout means **"unknown"**, not "failed". The work may have happened. That's why idempotency matters.
 
 ## Retries done right
@@ -96,9 +97,9 @@ Retry only what can succeed on a second try:
 
 ### Exponential backoff with jitter
 
-Retrying immediately just hits the struggling server again. Wait longer each time: 100 ms, 200 ms, 400 ms, 800 ms… (**exponential backoff**), up to a cap and a maximum number of attempts.
+Retrying immediately just hits the struggling server again. Wait longer each time, doubling the wait: 100 ms, 200 ms, 400 ms, 800 ms… (**exponential backoff**), up to a cap and a maximum number of attempts.
 
-But if 10,000 clients failed at the same moment, they'd all retry at 100 ms, then all at 200 ms: synchronized waves. Add **jitter** (randomness):
+But if 10,000 clients failed at the same moment, they'd all retry at 100 ms, then all at 200 ms: synchronized waves. Add **<Term t="jitter">jitter</Term>** (randomness):
 
 ```text
 sleep = random(0, min(cap, base * 2^attempt))     # "full jitter"
@@ -112,13 +113,13 @@ Retries multiply. If each of 4 layers (app → gateway → service → DB client
 
 - **Retry at one layer**, usually the one closest to the caller or the edge.
 - Use a **retry budget:** retries may add at most ~10% extra load; beyond that, fail fast.
-- Respect `Retry-After` and back-pressure signals.
+- Respect `Retry-After` and <Term t="back-pressure">back-pressure</Term> signals.
 
 ## Circuit breakers
 
 If a dependency is clearly down, stop calling it for a while. Waiting for timeouts on every request wastes threads and adds latency, and the extra traffic slows its recovery.
 
-A **circuit breaker** wraps calls to a dependency and has three states:
+A **<Term t="circuit-breaker">circuit breaker</Term>** wraps calls to a dependency and has three states, like the fuse box in your home that cuts power when something's wrong:
 
 <FlowAnimation
 	client:visible
@@ -140,14 +141,14 @@ A **circuit breaker** wraps calls to a dependency and has three states:
 	]}
 />
 
-Libraries: Resilience4j (Java), Polly (.NET), and service meshes like Envoy/Istio (outlier detection) provide this.
+Libraries: <Term t="resilience-libs">Resilience4j (Java), Polly (.NET)</Term>, and <Term t="service-mesh">service meshes</Term> like Envoy/Istio (outlier detection) provide this.
 
 ## More ways to fail gracefully
 
 - **Fallbacks / graceful degradation:** recommendations down → show bestsellers. Reviews slow → render the page without them. Decide upfront what's **essential** (checkout) and what's **optional** (recommendations, "people also bought").
-- **Bulkheads:** give each dependency its own thread pool or connection pool, like watertight compartments in a ship. A slow reviews service can then use up only **its** pool, not the threads checkout needs.
+- **Bulkheads:** give each dependency its own <Term t="thread-pool">thread pool</Term> or <Term t="connection-pool">connection pool</Term>, like watertight compartments in a ship. A slow reviews service can then use up only **its** pool, not the threads checkout needs.
 - **Load shedding:** when overloaded, reject some requests early (fast `503`), prioritising important traffic (checkout over browsing), instead of letting latency climb for everyone.
-- **Hedged requests:** for latency-critical reads, if the first replica hasn't answered by its p95, send the same request to a second one and take whichever answers first. Only for idempotent reads.
+- **Hedged requests:** for latency-critical reads, if the first <Term t="replica">replica</Term> hasn't answered by its <Term t="p95">p95</Term>, send the same request to a second one and take whichever answers first. Only for idempotent reads.
 
 <Soundbite>
 "Clients send an idempotency key with every payment request; the API claims the key with a unique constraint, stores the response, and replays it on retries, so a retry never charges twice. Calls between services have timeouts based on p99 latency and a per-request deadline. Only the edge retries, with exponential backoff and full jitter. Optional dependencies like recommendations sit behind circuit breakers with fallbacks, so checkout keeps working if they fail."

@@ -15,24 +15,32 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 A **rate limiter** caps how many requests a client can make in a period of time: "100 requests per minute per API key", "5 OTP requests per hour per phone number", "1 post every 10 seconds".
 
-Requests over the limit are rejected (usually with HTTP **429 Too Many Requests**) or delayed.
+Requests over the limit are rejected (usually with HTTP <Term t="status-code">status</Term> **429 Too Many Requests**) or delayed. Think of a turnstile at a metro station: it lets people through at a set pace, no matter how big the crowd.
 
 You need one to:
 
 - **Protect your servers** from overload, whether from a buggy client stuck in a retry loop or an attack.
-- **Stop abuse:** password guessing, OTP spam, scraping, fake signups.
+- **Stop abuse:** password guessing, <Term t="otp">OTP</Term> spam, <Term t="scraping">scraping</Term>, fake signups.
 - **Share capacity fairly**, so one heavy customer can't slow everyone else down.
-- **Control cost** when each request costs you money (SMS, LLM calls, third-party APIs).
+- **Control cost** when each request costs you money (SMS, <Term t="llm">LLM</Term> calls, other companies' paid APIs).
 - **Enforce plans:** free tier 1,000 calls/day, paid tier 100,000.
 
 "Design a rate limiter" is also one of the most common interview questions on its own.
 
 ## The algorithms, on the same traffic
 
-There are four algorithms worth knowing (plus leaky bucket, below). Each row gets **exactly the same requests**. Switch the traffic pattern and compare. Start with **"Window edge"**.
+There are four algorithms worth knowing (plus leaky bucket, below). In plain words:
+
+- **Fixed window:** count requests per clock minute (12:00–12:01, 12:01–12:02…). Over the limit, reject. Reset the count when the minute changes.
+- **Sliding window log:** remember the time of every request; allow a new one if fewer than N happened in the last 60 seconds, measured back from **now**.
+- **Sliding window counter:** a cheap estimate of the sliding log, using just this minute's and last minute's counts.
+- **Token bucket:** each client has a bucket of tokens that refills at a steady rate. Each request spends one token; an empty bucket means wait. A full bucket allows a short burst.
+
+Each row below gets **exactly the same requests**. Switch the traffic pattern and compare. Start with **"Window edge"**.
 
 <RateLimiterSim client:visible />
 
@@ -47,8 +55,8 @@ What to notice:
 | **Fixed window** | 1 counter | Up to 2× at window edges | Rough | Simplest. `INCR key; EXPIRE key 60` in Redis |
 | **Sliding window log** | 1 timestamp per request | No | **Exact** | Memory grows with the limit; costly for high limits |
 | **Sliding window counter** | 2 counters | Mostly smoothed | Very close | Great default for "N per window" limits |
-| **Token bucket** | Tokens + last refill time | **Allowed up to bucket size** | Exact for rate + burst | **Most common** (AWS, Stripe, Envoy, Nginx-style) |
-| **Leaky bucket** | A queue | Smoothed out completely | Exact output rate | Requests wait in a queue and leave at a fixed rate; good when the **downstream** needs a steady rate |
+| **Token bucket** | Tokens + last refill time | **Allowed up to bucket size** | Exact for rate + burst | **Most common** (AWS, <Term t="stripe">Stripe</Term>, <Term t="envoy">Envoy</Term>, <Term t="nginx">Nginx</Term>-style) |
+| **Leaky bucket** | A queue | Smoothed out completely | Exact output rate | Requests wait in a queue and leave at a fixed rate; good when the **<Term t="downstream">downstream</Term>** needs a steady rate |
 
 ### Token bucket, precisely
 
@@ -66,7 +74,7 @@ on request from client c:
         reject with 429, Retry-After = (1 - c.tokens) / refill_rate
 ```
 
-No background timer is needed: tokens are calculated **lazily** when a request arrives.
+No background timer is needed: tokens are calculated **lazily**, only when a request arrives, from how much time has passed since the last one.
 
 ## What to limit by
 
@@ -75,7 +83,7 @@ The **key** decides who shares a limit:
 | Key | Good for | Watch out |
 |---|---|---|
 | **API key / user ID** | Authenticated APIs, plan limits | Most accurate |
-| **IP address** | Login pages, signups, anonymous traffic | Many users share an IP (offices, mobile carriers, college Wi-Fi); attackers rotate IPs |
+| **<Term t="ip-address">IP address</Term>** | Login pages, signups, anonymous traffic | Many users share an IP (offices, mobile carriers, college Wi-Fi); attackers rotate IPs |
 | **Phone number / email** | OTP and password-reset abuse | Combine with IP |
 | **Endpoint** | Expensive routes (`/search`, `/export`) get tighter limits | |
 | **Global** | Protecting a fragile dependency | Not fair between clients |
@@ -84,7 +92,7 @@ Real systems stack several: per user, per IP, per endpoint, and a global safety 
 
 ## Distributed rate limiting
 
-With 20 API servers, a per-server counter lets a client get 20× the limit by spreading requests. The limit must be **shared**. The standard answer is **Redis**:
+With 20 API servers behind a <Term t="load-balancer">load balancer</Term>, a per-server counter lets a client get 20× the limit by spreading requests. The limit must be **shared**. The standard answer is **<Term t="redis">Redis</Term>**:
 
 <FlowAnimation
 	client:visible
@@ -116,19 +124,19 @@ With 20 API servers, a per-server counter lets a client get 20× the limit by sp
 
 Details that come up in deep dives:
 
-- **Atomicity:** read-modify-write from several servers races. Use a Redis **Lua script** (or `INCR`, which is atomic) so check-and-update happens in one step.
+- **<Term t="atomic">Atomicity</Term>:** read-modify-write from several servers is a <Term t="race-condition">race</Term>. Use a Redis **<Term t="lua">Lua script</Term>** (or `INCR`, which is atomic) so check-and-update happens in one step.
 - **Latency:** a Redis call per request adds ~1 ms. For very high traffic, keep a small **local** allowance per server and sync with Redis in batches; slightly less exact, much cheaper.
-- **Redis down?** Decide: **fail open** (allow traffic; you lose protection briefly) or **fail closed** (reject; you cause an outage). Most APIs fail open for general limits, but fail closed for abuse-critical ones like login attempts.
-- **Scale:** shard counters by key across a Redis cluster; each key lives on one node.
+- **Redis down?** Decide: <Term t="fail-open">**fail open**</Term> (allow traffic; you lose protection briefly) or **fail closed** (reject; you cause an outage). Most APIs fail open for general limits, but fail closed for abuse-critical ones like login attempts.
+- **Scale:** <Term t="sharding">shard</Term> counters by key across a Redis cluster; each key lives on one node.
 - **Multi-region:** usually limit **per region** (simpler, slightly over-generous), rather than syncing counters across the world on every request.
 
 ## Where to put the limiter
 
 | Location | Pros | Cons |
 |---|---|---|
-| **API gateway / load balancer** (Kong, Envoy, Nginx, AWS API Gateway) | One place for all services; blocks before any work is done | Generic: knows keys and routes, not business rules |
-| **Inside the service** (middleware) | Can use business context (plan, cost of the operation) | Every service must implement it |
-| **CDN / edge** (Cloudflare) | Stops floods before they reach you at all | Mostly IP-based |
+| **<Term t="api-gateway">API gateway</Term> / load balancer** (<Term t="kong">Kong</Term>, Envoy, Nginx, AWS API Gateway) | One place for all services; blocks before any work is done | Generic: knows keys and routes, not business rules |
+| **Inside the service** (<Term t="middleware">middleware</Term>) | Can use business context (plan, cost of the operation) | Every service must implement it |
+| **<Term t="cdn">CDN</Term> / edge** (<Term t="cloudflare">Cloudflare</Term>) | Stops floods before they reach you at all | Mostly IP-based |
 | **Client side** | Polite clients back off early | Never trust it alone |
 
 A typical answer: **edge limits for floods, gateway limits per API key, and in-service limits for expensive or abuse-sensitive actions.**
@@ -143,7 +151,7 @@ X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1765100460
 ```
 
-Good clients use `Retry-After` and **exponential backoff with jitter** (see [idempotency and retries](/hld/building-blocks/idempotency-and-retries/)) instead of hammering again immediately.
+Good clients use `Retry-After` and **<Term t="backoff">exponential backoff with jitter</Term>** (see [idempotency and retries](/hld/building-blocks/idempotency-and-retries/)) instead of hammering again immediately.
 
 <Soundbite>
 "I'd use a token bucket per API key, because it allows natural short bursts while capping the sustained rate. The state lives in Redis, updated with an atomic Lua script, and the check runs in the API gateway so blocked requests never reach the services. If Redis is unavailable, we fail open for normal limits but fail closed for login and OTP limits. Rejected calls get a 429 with Retry-After."
