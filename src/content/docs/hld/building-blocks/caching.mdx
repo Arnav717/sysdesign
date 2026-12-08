@@ -15,6 +15,7 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 A **cache** is a small, fast store that keeps copies of data you use often, so you don't have to fetch it from the slow place every time.
 
@@ -24,7 +25,7 @@ Caching is the single most common tool in system design interviews. Almost every
 
 ## Why caching works: the speed gap
 
-Different places to store data have **wildly** different speeds. Reading from memory is thousands of times faster than going over the network to a database. The 3D tower below shows it. Heights use a **log scale**, so each step up is 10× slower.
+Different places to store data have **wildly** different speeds. Reading from memory is thousands of times faster than going over the network to a database. The 3D tower below shows it. Heights use a **<Term t="log-scale">log scale</Term>**, so each step up is 10× slower. "L1" is the <Term t="cpu-cache">tiny cache built into the CPU</Term>, the fastest storage there is.
 
 <LatencyTower3D client:only="react" />
 
@@ -41,7 +42,7 @@ So a small cache holding the popular data can answer most requests.
 
 - **Cache hit**: the data is in the cache. Fast.
 - **Cache miss**: it isn't. Go to the database (slow), then usually store it in the cache.
-- **Hit ratio** = hits ÷ total requests.
+- **Hit ratio** = hits ÷ total requests. If 95 of 100 requests are found in the cache, the hit ratio is 95%.
 
 The hit ratio decides how much the cache helps:
 
@@ -63,13 +64,13 @@ Caches exist at almost every layer between the user and the data. A request migh
 | Layer | Example | What it caches | Good for |
 |---|---|---|---|
 | **Browser / app** | HTTP cache, local storage | Images, scripts, API responses | Zero network trips at all |
-| **CDN** | Cloudflare, CloudFront, Akamai | Static files, images, video, some API responses | Users far from your servers |
-| **Load balancer / gateway** | Nginx, Varnish | Whole HTTP responses | Same page for many users |
-| **In-process (local)** | A HashMap, Caffeine, Guava | Hot objects inside your app server's memory | Fastest possible; config, hot keys |
-| **Distributed cache** | Redis, Memcached | Anything: sessions, query results, timelines | Shared by all app servers |
-| **Database** | Buffer pool, query cache | Recently read disk pages | Built in; free |
+| **<Term t="cdn">CDN</Term>** | Cloudflare, <Term t="cdn-providers">CloudFront, Akamai</Term> | Static files, images, video, some API responses | Users far from your servers |
+| **Load balancer / gateway** | <Term t="nginx">Nginx</Term>, <Term t="varnish">Varnish</Term> | Whole HTTP responses | Same page for many users |
+| **In-process (local)** | A HashMap, <Term t="local-cache">Caffeine, Guava</Term> | Hot objects inside your app server's memory | Fastest possible; config, hot keys |
+| **Distributed cache** | <Term t="redis">Redis</Term>, <Term t="memcached">Memcached</Term> | Anything: sessions, query results, timelines | Shared by all app servers |
+| **Database** | <Term t="buffer-pool">Buffer pool</Term>, query cache | Recently read disk pages | Built in; free |
 
-**Local vs distributed cache** is a classic trade-off:
+**Local vs distributed cache** is a classic trade-off. A **local** (in-process) cache lives inside each app server's own memory, like a hash map in your code. A **distributed** cache is a separate server (or group of servers) that every app server talks to over the network:
 
 | | Local (in-process) | Distributed (Redis) |
 |---|---|---|
@@ -83,7 +84,9 @@ Many large systems use **both**: a tiny local cache for the hottest keys, in fro
 
 ## Reading and writing: the patterns
 
-The big design question is: **who talks to the database, and when does the cache get updated?** Step through each pattern below. Use the buttons at the top to switch.
+Now you have two copies of the data: the database (the <Term t="source-of-truth">source of truth</Term>) and the cache. The big design question is: **who talks to the database, and when does the cache get updated?** There are a handful of standard answers, called patterns. Step through each one below; use the buttons at the top to switch.
+
+While you watch, look for two things: **who** loads data into the cache (your app or the cache itself), and **when** a write reaches the database (right away or later).
 
 <FlowAnimation
 	client:visible
@@ -138,10 +141,10 @@ The big design question is: **who talks to the database, and when does the cache
 
 | Pattern | How it works | Good | Bad | Use when |
 |---|---|---|---|---|
-| **Cache-aside** | App checks cache, on miss loads from DB and fills cache | Simple, flexible. Cache failure doesn't break reads. Only caches what's used. | First read is always slow. App code handles both stores. Can serve stale data. | **The default.** Most read-heavy systems. |
+| **Cache-aside** | App checks cache, on miss loads from DB and fills cache | Simple, flexible. Cache failure doesn't break reads. Only caches what's used. | First read is always slow. App code handles both stores. Can serve <Term t="stale">stale</Term> data. | **The default.** Most read-heavy systems. |
 | **Read-through** | Cache loads from DB on a miss | App code is simpler | Needs a cache with loader support | Same as cache-aside, with a library that supports it |
 | **Write-through** | Write goes to cache and DB together | Cache is always fresh | Slower writes. Caches data that may never be read. | Data that is read right after being written |
-| **Write-behind** | Write to cache, DB later | Very fast writes; batches DB writes | **Can lose data** if the cache dies. Complex. | Counters, likes, analytics: where losing a few updates is OK |
+| **Write-behind** | Write to cache, DB later | Very fast writes; batches DB writes | **Can lose data** if the cache dies. Complex. | Counters, likes, analytics (usage statistics): where losing a few updates is OK |
 | **Write-around** | Write to DB, delete from cache | Doesn't fill cache with unread data | Next read after a write is a miss | Data written often but read rarely |
 
 In most interviews, **cache-aside + delete-on-write (write-around)** is the safe, standard answer. Say that, then mention alternatives only if the problem calls for them.
@@ -152,23 +155,25 @@ In most interviews, **cache-aside + delete-on-write (write-around)** is the safe
 
 ## Distributed caches: Redis vs Memcached
 
+These are the two standard shared caches. Both keep data in RAM and answer in under a millisecond. Redis does more; Memcached does less, very simply.
+
 | | Redis | Memcached |
 |---|---|---|
 | Data types | Strings, hashes, lists, sets, sorted sets, streams… | Strings (blobs) only |
-| Persistence | Optional (snapshots, append-only log) | None. Memory only |
-| Replication & failover | Yes | No (client-side only) |
+| <Term t="persistence">Persistence</Term> | Optional (snapshots, append-only log) | None. Memory only |
+| <Term t="replication">Replication</Term> & <Term t="failover">failover</Term> | Yes | No (client-side only) |
 | Threads | Mainly single-threaded per shard | Multi-threaded |
-| Extras | Pub/sub, Lua scripts, TTL per key, atomic counters | Very simple and fast |
-| Pick it when… | **Default choice.** You need structures like leaderboards (sorted sets) or counters | You need a plain, simple key-value cache at huge scale |
+| Extras | <Term t="pub-sub">Pub/sub</Term>, Lua scripts (small programs run inside Redis), <Term t="ttl">TTL</Term> per key, <Term t="atomic">atomic</Term> counters | Very simple and fast |
+| Pick it when… | **Default choice.** You need structures like leaderboards (<Term t="sorted-set">sorted sets</Term>) or counters | You need a plain, simple key-value cache at huge scale |
 
-When one cache machine isn't enough, you **split keys across many nodes**. Doing that so that adding a node doesn't reshuffle every key is exactly what **[consistent hashing](/hld/building-blocks/consistent-hashing/)** solves. (Redis Cluster uses a related idea: 16,384 fixed "hash slots" assigned to nodes.)
+When one cache machine isn't enough, you **split keys across many nodes**. Doing that so that adding a node doesn't reshuffle every key is exactly what **[consistent hashing](/hld/building-blocks/consistent-hashing/)** solves. (Redis Cluster uses a related idea: 16,384 fixed <Term t="hash-slots">"hash slots"</Term> assigned to nodes.) Each machine in a group like this is called a **node**.
 
 ## What to cache, and what not to
 
 **Good candidates:**
-- Read often, changed rarely: profiles, product pages, config, feature flags.
+- Read often, changed rarely: profiles, product pages, config, <Term t="feature-flag">feature flags</Term>.
 - Expensive to compute: timelines, recommendations, aggregated counts, rendered pages.
-- Session data and auth tokens (short TTL).
+- <Term t="session">Session</Term> data and <Term t="auth-token">auth tokens</Term> (short TTL).
 
 **Bad candidates:**
 - Data that must be exact right now (balances, inventory you're about to sell).
@@ -182,8 +187,8 @@ When you add a cache, mention these five things, briefly:
 1. **What** you're caching, and the key format (`timeline:{userId}`).
 2. **Pattern**: cache-aside on reads, delete on writes.
 3. **TTL** and why that length is OK for the requirements.
-4. **Eviction**: LRU.
-5. **The risk** for this system (stampede on a celebrity, hot keys, staleness) and how you handle it.
+4. **Eviction** (what to throw out when the cache is full): LRU, least recently used. Covered in the next lesson.
+5. **The risk** for this system (a stampede when a celebrity's key expires, <Term t="hot-spot">hot keys</Term>, staleness; all in the next lesson) and how you handle it.
 
 That's 30 seconds and covers everything an interviewer looks for.
 
@@ -204,7 +209,7 @@ Next: what happens when the cache is full, when the data changes, and when a cac
 - **Adding a cache with no reason.** Say what problem it solves: latency, database load, or both.
 - **Caching data that must be exact** (inventory, balances) without a plan.
 - **Using write-behind for data you cannot lose** (orders, payments).
-- **Ignoring cold start:** a new or restarted cache is empty, and all traffic hits the database.
+- **Ignoring <Term t="cold-start">cold start</Term>:** a new or restarted cache is empty, and all traffic hits the database.
 :::
 
 <Quiz

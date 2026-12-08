@@ -3,7 +3,7 @@ title: APIs and real-time updates
 description: REST vs gRPC vs GraphQL, how to design endpoints in an interview, pagination, and how servers push updates with polling, long polling, SSE and WebSockets.
 sidebar:
   order: 4
-minutes: 12
+minutes: 15
 difficulty: beginner
 priority: must-know
 companies: [Amazon, Google, Meta, Microsoft, Stripe, Uber, Atlassian]
@@ -14,8 +14,13 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-An **API** (application programming interface) is the contract between two programs: what you can ask for, how to ask, and what you get back. In a design interview, step 3 is usually "define the API", and it's where you prove you understand what the system actually does.
+An **API** (application programming interface) is the contract between two programs: what you can ask for, how to ask, and what you get back. Think of a restaurant menu: it lists what you can order and what arrives, without showing you the kitchen. In a design interview, step 4 is "define the API", and it's where you prove you understand what the system actually does.
+
+:::note[Before you start]
+You should know what an HTTP request, method and status code are. [Lesson 0](/hld/foundations/basics/#requests-and-responses-http) covers them in a few minutes. Dotted words have a short explanation: hover or tap them.
+:::
 
 This lesson covers two questions:
 
@@ -24,7 +29,9 @@ This lesson covers two questions:
 
 ## REST: the default
 
-REST models your system as **resources** (nouns) with URLs, and uses **HTTP methods** (verbs) to act on them.
+REST is a style, not a library. It models your system as **<Term t="resource">resources</Term>** (nouns, like users and orders), each with its own URL, and uses **<Term t="http-method">HTTP methods</Term>** (verbs) to act on them. The same URL does different things depending on the method: `GET /users/42` reads user 42, `DELETE /users/42` removes them.
+
+Most of what apps do is <Term t="crud">CRUD</Term> (create, read, update, delete), which maps neatly onto the methods:
 
 ```text
 GET    /users/42              read user 42
@@ -40,17 +47,19 @@ POST   /orders/9/cancel       an action that isn't simple CRUD
 Rules that make a REST API look professional:
 
 - **Nouns in URLs, verbs in methods.** `POST /orders`, not `POST /createOrder`.
-- **Status codes mean something.** `201` created, `400` bad input, `401` not logged in, `403` not allowed, `404` not found, `409` conflict, `429` rate limited, `5xx` our fault.
-- **Know which methods are idempotent**, meaning calling them twice has the same effect as once. `GET`, `PUT` and `DELETE` are. `POST` is not, which is why payment APIs add an **idempotency key** (covered in the [idempotency lesson](/hld/building-blocks/idempotency-and-retries/)).
+- **<Term t="status-code">Status codes</Term> mean something.** `201` created, `400` bad input, `401` not logged in, `403` not allowed, `404` not found, `409` conflict, `429` rate limited, `5xx` our fault.
+- **Know which methods are <Term t="idempotent">idempotent</Term>**, meaning calling them twice has the same effect as once. This matters because networks fail and clients **retry**: if the reply to "pay ₹500" gets lost, the app sends it again. `GET`, `PUT` and `DELETE` are idempotent (deleting twice still leaves it deleted). `POST` is not (posting twice creates two orders), which is why payment APIs add an **idempotency key** (covered in the [idempotency lesson](/hld/building-blocks/idempotency-and-retries/)).
 - **Version the API**: `/v1/orders`, so you can change it without breaking old clients.
-- **Never return unbounded lists.** Paginate.
+- **Never return unbounded lists.** A user with 50,000 orders would get a giant, slow response. Return them in pages (<Term t="pagination">pagination</Term>).
 
 ### Pagination: offset vs cursor
+
+There are two ways to ask for "the next page". **Offset** says "skip the first 40, give me 20". **Cursor** says "give me 20 that come after the last one I saw", where the <Term t="cursor">cursor</Term> is usually that item's ID or timestamp.
 
 | | Offset | Cursor |
 |---|---|---|
 | Request | `GET /posts?offset=40&limit=20` | `GET /posts?after=post_8812&limit=20` |
-| How the DB finds the page | Skips 40 rows, then reads 20. Gets slower deeper in. | Jumps straight to `id < 8812` using an index |
+| How the DB finds the page | Skips 40 rows, then reads 20. Gets slower deeper in. | Jumps straight to `id < 8812` using an <Term t="index">index</Term> |
 | New items arrive while scrolling | Pages shift: you see **duplicates or miss items** | Stable |
 | Jump to page 37 | Easy | Not possible |
 | Use for | Admin tables, small lists | **Feeds, timelines, chat history, anything large or live** |
@@ -59,7 +68,9 @@ In interviews, **default to cursor pagination** for anything feed-like, and say 
 
 ## gRPC: fast calls between your own services
 
-gRPC lets one service call a function on another as if it were local. You define the API in a `.proto` file, and code is generated for both sides.
+REST thinks in resources. gRPC (from Google) thinks in **functions**: it's an <Term t="rpc">RPC</Term> framework, meaning one service calls a function on another machine as if it were a normal local function, like `orderService.getOrder(42)`. The library handles the network part.
+
+You describe the functions and their inputs and outputs in a `.proto` file, and a tool **generates the code** for both the caller and the server:
 
 ```protobuf
 service OrderService {
@@ -68,16 +79,16 @@ service OrderService {
 }
 ```
 
-- Messages are **Protocol Buffers**: compact binary, much smaller and faster to parse than JSON.
-- Runs on **HTTP/2**, so many calls share one connection, and it supports **streaming** in both directions.
-- **Strict schema**: both sides agree on types at compile time.
-- Downside: browsers can't call it directly (without a proxy), and binary payloads are harder to debug with `curl`.
+- Messages are **<Term t="protobuf">Protocol Buffers</Term>**: compact binary, much smaller and faster to parse than <Term t="json">JSON</Term> text.
+- Runs on **HTTP/2**, so many calls share one connection ([multiplexing](/hld/foundations/networking/#http11-vs-http2-vs-http3)), and it supports **streaming**: a call can return a series of results over time (`stream OrderUpdate` above) instead of one.
+- **Strict <Term t="schema">schema</Term>**: both sides agree on field names and types at <Term t="compile-time">compile time</Term>, so a typo is caught before it ships.
+- Downside: browsers can't call it directly (without a <Term t="proxy">proxy</Term> in between), and binary payloads are harder to read when debugging with <Term t="curl">curl</Term>.
 
-**Use it for service-to-service** traffic inside your backend, where speed and strict contracts matter.
+**Use it for service-to-service** traffic inside your backend, where speed and strict contracts matter. Big systems are split into many <Term t="service">services</Term> that call each other thousands of times a second, so saving bytes and parsing time on every call adds up.
 
 ## GraphQL: the client picks the fields
 
-GraphQL exposes **one endpoint**. The client sends a query describing exactly the shape it wants:
+GraphQL (from Facebook) exposes **one <Term t="endpoint">endpoint</Term>**. Instead of the server deciding what each URL returns, the client sends a query describing exactly the fields it wants:
 
 ```graphql
 query {
@@ -90,8 +101,8 @@ query {
 ```
 
 - **No over-fetching** (fields you don't need) or **under-fetching** (needing 3 calls for one screen). Great for mobile apps with many different screens.
-- Harder to **cache** with plain HTTP caches (everything is `POST /graphql`).
-- Easy to write **expensive queries** by accident. Nested fields can trigger the **N+1 problem**: 1 query for orders, then 1 query per order for its items. You need batching (e.g. DataLoader), query cost limits and depth limits.
+- Harder to **<Term t="cache">cache</Term>** with plain HTTP caches and <Term t="cdn">CDNs</Term>: they cache by URL, and every GraphQL request goes to the same `POST /graphql`.
+- Easy to write **expensive queries** by accident. Each field is filled by a small function called a <Term t="resolver">resolver</Term>, and nested fields can trigger the **<Term t="n-plus-1">N+1 problem</Term>**: 1 database query for the orders, then 1 more query per order for its items. You need batching (e.g. <Term t="dataloader">DataLoader</Term>), query cost limits and depth limits.
 
 ## Which one?
 
@@ -101,10 +112,10 @@ query {
 | Format | JSON (text) | Protobuf (binary) | JSON |
 | Speed | Good | **Best** | Good (depends on resolvers) |
 | HTTP caching / CDN | **Easy** | Hard | Hard |
-| Schema | Optional (OpenAPI) | **Required** | **Required** |
+| Schema | Optional (<Term t="openapi">OpenAPI</Term>) | **Required** | **Required** |
 | Streaming | No (use SSE/WebSockets) | **Yes, both ways** | Subscriptions (usually over WebSockets) |
 
-A very common real setup, and a good interview answer: **REST (or GraphQL) at the edge for clients, gRPC between internal services.**
+A very common real setup, and a good interview answer: **REST (or GraphQL) at the <Term t="edge">edge</Term> for clients, gRPC between internal services.**
 
 ## Real-time: how does the server push?
 
@@ -159,20 +170,20 @@ HTTP is **request/response**: the client asks, the server answers. But chat mess
 | Reconnect | n/a | Manual | **Automatic** (built into browsers) | Manual |
 | Good for | Rare changes (build status) | Fallback when others are blocked | **Feeds, notifications, live dashboards, LLM streaming** | **Chat, games, collaborative editing, live location** |
 
-The quick rule: **if only the server sends, use SSE; if both sides send often, use WebSockets.**
+The quick rule: **if only the server sends, use SSE; if both sides send often, use WebSockets.** Both keep one connection open for a long time, sending small messages (<Term t="frame">frames</Term> or events) through it instead of making a new request for each update.
 
 ### Scaling persistent connections
 
-WebSockets and SSE are **stateful**: each user is connected to **one specific server**. That creates two problems you should raise yourself:
+Normal REST servers are **<Term t="stateless">stateless</Term>**: they remember nothing between requests, so the <Term t="load-balancer">load balancer</Term> can send each request to any copy. WebSockets and SSE are **stateful**: each user's open connection lives on **one specific server**, and only that server can push to them. That creates two problems you should raise yourself:
 
-1. **Where is user B connected?** If A (on server 1) messages B (on server 7), server 1 has to find server 7. Common fix: every connection server subscribes to a **pub/sub channel** (Redis pub/sub, Kafka) and a **presence registry** records `user → server`.
-2. **Load balancing and deploys.** Connections last hours, so a new server gets no traffic until clients reconnect, and a deploy drops everyone at once. Drain servers slowly, and have clients **reconnect with jittered backoff** so they don't all return in the same second.
+1. **Where is user B connected?** If A (on server 1) messages B (on server 7), server 1 has to find server 7. Common fix: a **<Term t="presence">presence registry</Term>** records `user → server`, and every connection server subscribes to a **<Term t="pub-sub">pub/sub</Term> channel** (a broadcast system such as <Term t="redis">Redis</Term> pub/sub or <Term t="kafka">Kafka</Term>). Server 1 publishes "message for B"; server 7, which holds B's connection, receives it and pushes it down.
+2. **Load balancing and <Term t="deploy">deploys</Term>.** Connections last hours, so a new server gets no traffic until clients reconnect, and a deploy drops everyone at once. <Term t="drain">Drain</Term> servers slowly, and have clients **reconnect with <Term t="backoff">jittered backoff</Term>** (wait a growing, slightly random time before retrying) so a million clients don't all return in the same second.
 
 A single well-tuned server can hold **hundreds of thousands** of mostly idle connections, so connection count is usually a memory problem, not a CPU one.
 
 ### Webhooks: server-to-server push
 
-When **another company's server** needs to tell yours something (Stripe: "payment succeeded"), it calls a URL you registered: a **webhook**. Expect retries and duplicates, so make your handler **idempotent**, and verify the request's signature.
+When **another company's server** needs to tell yours something (<Term t="stripe">Stripe</Term>, a payments company: "payment succeeded"), it calls a URL you registered: a **<Term t="webhook">webhook</Term>**. Think of it as leaving your phone number so they can call you, instead of you calling them every minute. Expect retries and duplicates, so make your handler **idempotent**, and verify the request's <Term t="signature">signature</Term> so an attacker can't fake a "payment succeeded" call.
 
 <Soundbite>
 "Clients talk to us over REST with cursor pagination. Internally, services use gRPC. For live updates, the chat client keeps a WebSocket to a connection gateway; gateways subscribe to a pub/sub channel per user, so a message can reach the right gateway no matter where the sender is connected."
@@ -189,7 +200,7 @@ GET  /v1/urls/{shortCode}/stats?from=&to=                        → { clicks, b
 DELETE /v1/urls/{shortCode}                                      → 204
 ```
 
-Then mention, in one sentence each: **auth** (API key or user token in a header, never in the URL), **rate limiting**, **pagination** for lists, and **idempotency** for anything that creates or charges.
+Then mention, in one sentence each: **auth** (API key or user <Term t="auth-token">token</Term> in a <Term t="http-headers">header</Term>, never in the URL), **<Term t="rate-limiting">rate limiting</Term>**, **pagination** for lists, and **idempotency** for anything that creates or charges.
 
 <FollowUps
 	items={[
@@ -207,7 +218,7 @@ Then mention, in one sentence each: **auth** (API key or user token in a header,
 - **Offset pagination for feeds**: slow on deep pages and shows duplicates as new items arrive.
 - **WebSockets for everything.** If only the server talks, SSE is simpler and plays well with HTTP infrastructure.
 - **Forgetting that persistent connections are stateful.** Say how a message finds the server the recipient is connected to.
-- **Putting secrets or user IDs you don't trust in query strings**; they end up in logs.
+- **Putting secrets or user IDs you don't trust in <Term t="query-string">query strings</Term>**; they end up in <Term t="logs">logs</Term>.
 :::
 
 <Quiz

@@ -286,6 +286,360 @@ export const GLOSSARY = {
 		link: '/hld/building-blocks/object-storage/',
 	},
 
+	// ── APIs ─────────────────────────────────────────────────────────────
+	resource: {
+		term: 'Resource',
+		def: 'In REST, a "thing" the API exposes, named by a URL: a user (/users/42), an order (/orders/9), a list of orders.',
+		link: '/hld/foundations/apis/',
+	},
+	crud: {
+		term: 'CRUD',
+		def: 'Create, Read, Update, Delete: the four basic things you do with stored data. In REST they map to POST, GET, PUT/PATCH and DELETE.',
+	},
+	idempotent: {
+		term: 'Idempotent',
+		def: 'Doing it twice has the same effect as doing it once. Setting a value to 5 is idempotent; adding 5 is not.',
+		link: '/hld/building-blocks/idempotency-and-retries/',
+	},
+	rpc: {
+		term: 'RPC',
+		def: 'Remote Procedure Call: calling a function that runs on another machine as if it were a normal local function. The library handles sending the request and getting the result.',
+	},
+	protobuf: {
+		term: 'Protocol Buffers (protobuf)',
+		def: 'Google\'s compact binary format for data. You describe your messages in a .proto file and a tool generates code to read and write them. Smaller and faster than JSON, but not human-readable.',
+	},
+	schema: {
+		term: 'Schema',
+		def: 'A formal description of the shape of data: which fields exist and what type each is. Both sides can check messages against it.',
+	},
+	'compile-time': {
+		term: 'Compile time',
+		def: 'When code is built, before it runs. Errors caught at compile time never reach users; errors at run time can.',
+	},
+	proxy: {
+		term: 'Proxy',
+		def: 'A server that sits between a client and another server, passing requests along. It can translate, filter, cache or log them on the way.',
+	},
+	curl: {
+		term: 'curl',
+		def: 'A command-line tool for sending HTTP requests by hand, e.g. curl https://api.example.com/users/42. Developers use it to test and debug APIs.',
+	},
+	openapi: {
+		term: 'OpenAPI',
+		def: 'A standard file format (formerly called Swagger) for describing a REST API: its endpoints, inputs and outputs. Tools turn it into documentation and client code.',
+	},
+	resolver: {
+		term: 'Resolver',
+		def: 'In GraphQL, the small function that fetches the data for one field. A query runs many resolvers, one per field asked for.',
+	},
+	'n-plus-1': {
+		term: 'N+1 problem',
+		def: 'Fetching a list with 1 query, then making 1 more query for each of the N items in it. 100 items = 101 queries, when 2 would do.',
+	},
+	dataloader: {
+		term: 'DataLoader',
+		def: 'A small library that collects all the lookups a GraphQL query needs and sends them as one batched query, fixing the N+1 problem.',
+	},
+	stateless: {
+		term: 'Stateless vs stateful',
+		def: 'A stateless server keeps nothing about you between requests, so any copy can answer. A stateful one holds something (like your open connection), so you must reach that exact server.',
+	},
+	'pub-sub': {
+		term: 'Pub/sub',
+		def: 'Publish/subscribe: senders publish messages to a named channel, and every server subscribed to that channel receives them. The sender doesn\'t need to know who is listening.',
+		link: '/hld/building-blocks/message-queues/',
+	},
+	presence: {
+		term: 'Presence registry',
+		def: 'A shared lookup table (often in Redis) recording which users are online and which server each one is connected to.',
+	},
+	'l4-lb': {
+		term: 'L4 load balancing',
+		def: 'A load balancer that routes by IP address and port only (layer 4, the TCP level), without reading the HTTP inside. Fast, and fine for long-lived connections like WebSockets.',
+		link: '/hld/building-blocks/load-balancing/',
+	},
+	sticky: {
+		term: 'Sticky sessions',
+		def: 'The load balancer always sends the same user to the same server, e.g. using a cookie. Needed when that server holds something about the user.',
+		link: '/hld/building-blocks/load-balancing/',
+	},
+	backoff: {
+		term: 'Exponential backoff with jitter',
+		def: 'When a retry fails, wait longer each time (1 s, 2 s, 4 s…), plus a small random extra ("jitter") so thousands of clients don\'t all retry at the same instant.',
+		link: '/hld/building-blocks/idempotency-and-retries/',
+	},
+	drain: {
+		term: 'Draining',
+		def: 'Before shutting a server down, stop sending it new traffic and let its existing requests or connections finish (or move off) gradually.',
+	},
+	deploy: {
+		term: 'Deploy',
+		def: 'Releasing a new version of your code to the servers. During a deploy, old servers are usually stopped and replaced one by one.',
+	},
+	webhook: {
+		term: 'Webhook',
+		def: 'A URL you give another service, which it calls (with an HTTP POST) when something happens on its side, e.g. "payment succeeded".',
+		link: '/hld/foundations/apis/#webhooks-server-to-server-push',
+	},
+	signature: {
+		term: 'Request signature',
+		def: 'A code the sender computes from the request body and a shared secret. You recompute it; if it matches, the request really came from them and wasn\'t changed.',
+	},
+	stripe: {
+		term: 'Stripe',
+		def: 'A popular online payments company. Its API is often held up as a model of good API design (idempotency keys, webhooks, versioning).',
+	},
+	'query-string': {
+		term: 'Query string',
+		def: 'The part of a URL after the ?, e.g. ?limit=20&after=abc. Handy for options, but it is saved in browser history and server logs.',
+	},
+	logs: {
+		term: 'Logs',
+		def: 'Lines of text a server writes about what it\'s doing ("GET /users/42 200 12ms"). Kept for debugging, and often readable by many people.',
+	},
+	frame: {
+		term: 'Frame',
+		def: 'One small message inside a WebSocket (or HTTP/2) connection. Each has a tiny header, so sending many is cheap.',
+	},
+	edge: {
+		term: 'Edge',
+		def: 'The outer boundary of your system, where outside traffic (browsers, apps, partners) first enters. "At the edge" means the public-facing layer.',
+	},
+	gateway: {
+		term: 'Gateway',
+		def: 'A server that sits at the entrance of a system and handles a kind of traffic for everything behind it, e.g. a "connection gateway" that holds all the users\' WebSockets.',
+	},
+
+	// ── Traffic and caching ──────────────────────────────────────────────
+	'horizontal-scaling': {
+		term: 'Horizontal vs vertical scaling',
+		def: 'Horizontal: add more machines. Vertical: buy a bigger machine (more CPU, RAM). Vertical is simpler but hits a ceiling; horizontal can keep growing.',
+	},
+	'osi-layers': {
+		term: 'Network layers (L4, L7)',
+		def: 'Networking is described in numbered layers. Layer 4 is the transport layer (TCP/UDP: IPs and ports). Layer 7 is the application layer (HTTP: paths, headers, cookies).',
+		link: '/hld/building-blocks/load-balancing/#l4-vs-l7',
+	},
+	cookie: {
+		term: 'Cookie',
+		def: 'A small piece of data a website asks the browser to store and send back with every request to that site, e.g. a session ID that keeps you logged in.',
+	},
+	nginx: {
+		term: 'Nginx',
+		def: 'A very popular free web server and L7 load balancer / reverse proxy. Sits in front of app servers to route, cache and terminate TLS.',
+	},
+	envoy: {
+		term: 'Envoy',
+		def: 'An open-source L7 proxy built for microservices, often placed next to every service to route, retry and measure traffic between them.',
+	},
+	haproxy: {
+		term: 'HAProxy',
+		def: 'A fast, long-standing open-source load balancer that works at both L4 and L7.',
+	},
+	'aws-lb': {
+		term: 'AWS ALB / NLB',
+		def: 'Amazon\'s managed load balancers. ALB (Application LB) works at L7 with HTTP; NLB (Network LB) works at L4 and is extremely fast.',
+	},
+	maglev: {
+		term: 'Maglev / LVS',
+		def: 'Software L4 load balancers: Maglev is Google\'s, LVS (Linux Virtual Server) is built into Linux. Both move packets very fast without reading HTTP.',
+	},
+	'api-gateway': {
+		term: 'API gateway',
+		def: 'An L7 front door for many backend services. Besides routing, it handles shared jobs like auth checks, rate limiting and logging, so each service doesn\'t have to.',
+	},
+	'ab-testing': {
+		term: 'A/B testing',
+		def: 'Showing two versions of something to different groups of users (A and B) and measuring which works better.',
+	},
+	compression: {
+		term: 'Compression',
+		def: 'Shrinking data before sending it (e.g. gzip), so fewer bytes travel over the network. The receiver unpacks it.',
+	},
+	'hash-mod': {
+		term: 'hash(key) % N',
+		def: 'Turn a key (like a user ID) into a number with a hash function, then take the remainder after dividing by the number of servers N. The same key always lands on the same server.',
+		link: '/hld/building-blocks/consistent-hashing/',
+	},
+	'consistent-hashing': {
+		term: 'Consistent hashing',
+		def: 'A way to spread keys across servers so that adding or removing one server moves only a small share of keys, instead of reshuffling almost all of them.',
+		link: '/hld/building-blocks/consistent-hashing/',
+	},
+	'noisy-neighbour': {
+		term: 'Noisy neighbour',
+		def: 'Another program sharing the same physical machine (common in the cloud) that hogs CPU, disk or network, making your server slow for no fault of its own.',
+	},
+	'gc-pause': {
+		term: 'GC pause',
+		def: 'Garbage collection: languages like Java and Go periodically clean up unused memory. While they do, the program can freeze for milliseconds to seconds.',
+	},
+	autoscaling: {
+		term: 'Autoscaling',
+		def: 'Automatically adding servers when load goes up and removing them when it goes down, based on a measurement like CPU use.',
+		link: '/hld/building-blocks/load-balancing/#autoscaling',
+	},
+	timeout: {
+		term: 'Timeout',
+		def: 'A limit on how long to wait for a reply. If none comes in time, give up and treat it as a failure instead of waiting forever.',
+	},
+	session: {
+		term: 'Session',
+		def: 'What a server remembers about a logged-in user between requests: who they are, what\'s in their cart, and so on.',
+	},
+	jwt: {
+		term: 'JWT',
+		def: 'JSON Web Token: a token that carries the user\'s details inside it, signed by the server. Any server can check the signature and trust it without looking anything up.',
+	},
+	'virtual-ip': {
+		term: 'Virtual IP',
+		def: 'An IP address not tied to one machine. If the machine holding it dies, a standby machine claims the same IP, so clients never notice.',
+	},
+	'availability-zone': {
+		term: 'Availability zone',
+		def: 'A separate data centre (own power, cooling, network) inside a cloud region. Spreading servers across 2–3 zones survives one data centre failing.',
+	},
+	'back-pressure': {
+		term: 'Back-pressure',
+		def: 'When a part of the system is overloaded, it pushes back (rejects or slows new work) instead of accepting everything and collapsing.',
+	},
+	metric: {
+		term: 'Metric',
+		def: 'A number measured over time, like CPU use, requests per second or error rate, used for dashboards, alerts and autoscaling.',
+	},
+	'log-scale': {
+		term: 'Log scale',
+		def: 'A chart scale where each step up means 10× more, not +1. It lets tiny and huge numbers (nanoseconds and milliseconds) fit on one chart.',
+	},
+	'cpu-cache': {
+		term: 'L1 cache',
+		def: 'A tiny memory built into the CPU chip itself, the fastest storage in a computer (about 1 nanosecond). L2 and L3 are bigger and a bit slower.',
+	},
+	'source-of-truth': {
+		term: 'Source of truth',
+		def: 'The one place whose copy of the data is the correct one. Caches and replicas are copies; if they disagree, the source of truth wins.',
+	},
+	stale: {
+		term: 'Stale data',
+		def: 'An old copy that no longer matches the real data, e.g. a cache still showing a price that changed a minute ago.',
+	},
+	'local-cache': {
+		term: 'Caffeine / Guava',
+		def: 'Java libraries for an in-process cache: a smart hash map inside your app\'s own memory, with size limits and expiry.',
+	},
+	varnish: {
+		term: 'Varnish',
+		def: 'A server that sits in front of a website and caches whole HTTP responses, so repeat page views never reach the app.',
+	},
+	'cdn-providers': {
+		term: 'CloudFront / Akamai',
+		def: 'Two large CDN providers: CloudFront is Amazon\'s, Akamai is one of the oldest and biggest independent ones.',
+	},
+	'buffer-pool': {
+		term: 'Buffer pool',
+		def: 'The part of a database\'s memory where it keeps recently used chunks of data from disk, so reading them again skips the disk.',
+	},
+	'feature-flag': {
+		term: 'Feature flag',
+		def: 'An on/off switch in config that turns a feature on or off without deploying new code, often for some users only.',
+	},
+	'sorted-set': {
+		term: 'Sorted set',
+		def: 'A Redis data type: a set of items, each with a score, kept in score order. Perfect for leaderboards ("top 10 players").',
+	},
+	atomic: {
+		term: 'Atomic',
+		def: 'Happens completely or not at all, with nothing able to sneak in halfway. An atomic counter increment never loses an update, even with many writers.',
+	},
+	persistence: {
+		term: 'Persistence (snapshots, append-only log)',
+		def: 'Saving in-memory data to disk so it survives a restart. A snapshot saves everything every so often; an append-only log writes down every change as it happens.',
+	},
+	'hash-slots': {
+		term: 'Hash slots',
+		def: 'Redis Cluster splits the key space into 16,384 numbered slots and assigns slots to nodes. Moving a slot moves its keys, without reshuffling everything.',
+	},
+	'big-o': {
+		term: 'O(1)',
+		def: 'Big-O notation for how work grows with data size. O(1) means constant: just as fast with a million items as with ten. O(n) grows with the number of items.',
+	},
+	'race-condition': {
+		term: 'Race condition',
+		def: 'A bug where the result depends on which of two things running at the same time finishes first. It works most of the time, then fails unpredictably.',
+	},
+	cdc: {
+		term: 'CDC (change data capture)',
+		def: 'Reading a database\'s internal change log and turning every insert, update and delete into an event other systems can react to.',
+	},
+	'circuit-breaker': {
+		term: 'Circuit breaker',
+		def: 'If calls to a service keep failing, stop calling it for a while and fail fast instead, giving it time to recover. Like an electrical fuse.',
+	},
+	'bloom-filter': {
+		term: 'Bloom filter',
+		def: 'A tiny data structure that answers "is this item in the set?" with either "definitely not" or "probably yes". Uses very little memory.',
+		link: '/hld/building-blocks/probabilistic-structures/',
+	},
+	'batch-job': {
+		term: 'Batch job',
+		def: 'A program that processes a large amount of data in one go, usually on a schedule (e.g. nightly reports), rather than per user request.',
+	},
+	'cold-start': {
+		term: 'Cold start',
+		def: 'A cache (or server) that has just started is empty ("cold"), so every request misses until it fills up ("warms").',
+	},
+	jitter: {
+		term: 'Jitter',
+		def: 'A small random amount added to a time (a TTL, a retry delay) so that many things don\'t all happen at exactly the same moment.',
+	},
+	pop: {
+		term: 'Edge location / PoP',
+		def: 'Point of presence: one of a CDN\'s many small data centres around the world, close to users. It holds cached copies of your content.',
+		link: '/hld/building-blocks/cdn/',
+	},
+	origin: {
+		term: 'Origin',
+		def: 'Your own servers, where the original content lives. A CDN fetches from the origin when it doesn\'t have a copy.',
+		link: '/hld/building-blocks/cdn/',
+	},
+	egress: {
+		term: 'Egress',
+		def: 'Data going out of a network or cloud. Cloud providers charge for egress, so serving lots of video straight from your servers gets expensive.',
+	},
+	ddos: {
+		term: 'DDoS attack',
+		def: 'Distributed denial of service: an attacker floods a site with traffic from thousands of machines to knock it offline.',
+	},
+	waf: {
+		term: 'Web application firewall (WAF)',
+		def: 'A filter in front of a website that blocks malicious requests, like SQL injection attempts or known attack patterns.',
+	},
+	etag: {
+		term: 'ETag and 304',
+		def: 'An ETag is a version label for a response. A cache can ask "still version v7?"; if so, the server replies 304 Not Modified with no body, saving the download.',
+	},
+	purge: {
+		term: 'Purge',
+		def: 'Telling a CDN to delete a cached file from all its edges right away, so the next request fetches a fresh copy.',
+	},
+	'edge-compute': {
+		term: 'Edge compute',
+		def: 'Running small pieces of your code on the CDN\'s edge servers (e.g. Cloudflare Workers, AWS Lambda@Edge), close to users, instead of on your origin.',
+	},
+	hls: {
+		term: 'HLS / DASH',
+		def: 'The two standard formats for streaming video over HTTP: the video is cut into short segment files plus a playlist that lists them.',
+	},
+	'origin-shield': {
+		term: 'Origin shield',
+		def: 'An extra CDN cache layer between the edges and your origin. All edges ask the shield, so the origin sees one request per file instead of one per edge.',
+	},
+	'cache-control': {
+		term: 'Cache-Control',
+		def: 'An HTTP header that tells browsers and CDNs whether and how long they may cache a response, e.g. max-age=60 means "fresh for 60 seconds".',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

@@ -14,12 +14,13 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-Light in fiber covers roughly **200 km per millisecond**. Mumbai to Virginia and back is about 25,000 km, so a round trip costs ~**130 ms or more** before your server does any work at all. No amount of code optimisation fixes distance.
+Data travels as light inside fiber-optic cables, at roughly **200 km per millisecond**. Mumbai to Virginia and back is about 25,000 km, so a <Term t="round-trip">round trip</Term> costs ~**130 ms or more** before your server does any work at all. No amount of code optimisation fixes distance.
 
-A **CDN** (content delivery network) fixes it by keeping copies of your content in hundreds of data centers around the world, called **edge locations** or **PoPs** (points of presence). Users fetch from the edge near them instead of from your servers far away.
+A **CDN** (content delivery network) fixes it by keeping copies of your content in hundreds of data centers around the world, called **<Term t="pop">edge locations</Term>** or **PoPs** (points of presence). Users fetch from the edge near them instead of from your servers far away.
 
-It's [caching](/hld/building-blocks/caching/), applied to geography.
+It's [caching](/hld/building-blocks/caching/), applied to geography. Like a chain of local warehouses: instead of shipping every order from one central factory, popular items are stocked in every city.
 
 ## How a request flows
 
@@ -53,15 +54,15 @@ It's [caching](/hld/building-blocks/caching/), applied to geography.
 	]}
 />
 
-Your servers are now called the **origin**. With a good hit ratio, the origin sees a tiny fraction of the traffic.
+Your servers are now called the **<Term t="origin">origin</Term>**. With a good hit ratio (share of requests the edge answers itself), the origin sees a tiny fraction of the traffic.
 
 ## What a CDN gives you
 
 1. **Lower latency:** content is a few ms away instead of 100+ ms.
 2. **Less load on your servers:** a 95% hit ratio means the origin serves 1 request in 20.
-3. **Lower bandwidth cost:** egress from the CDN is often cheaper than from your cloud, and the edge absorbs most of it.
-4. **Protection:** CDNs absorb DDoS attacks and can run a web application firewall at the edge.
-5. **Faster connections:** TCP and TLS handshakes happen with the nearby edge, which keeps warm connections back to the origin.
+3. **Lower bandwidth cost:** <Term t="egress">egress</Term> (outgoing data) from the CDN is often cheaper than from your cloud, and the edge absorbs most of it.
+4. **Protection:** CDNs absorb <Term t="ddos">DDoS attacks</Term> and can run a <Term t="waf">web application firewall</Term> at the edge.
+5. **Faster connections:** <Term t="tcp">TCP</Term> and <Term t="tls">TLS</Term> <Term t="handshake">handshakes</Term> happen with the nearby edge, which keeps already-open ("warm") connections back to the origin.
 
 ## Pull vs push
 
@@ -76,7 +77,13 @@ Most systems use **pull**. Video platforms often **pre-position** (push) popular
 
 ## Controlling the cache
 
-The origin tells the CDN (and browsers) what to do through **HTTP headers**:
+The origin tells the CDN (and browsers) what to do through **<Term t="http-headers">HTTP headers</Term>** on each response. The main one is **<Term t="cache-control">Cache-Control</Term>**:
+
+- `public` = any cache may store it; `private` = only the user's own browser may.
+- `max-age=60` = fresh for 60 seconds.
+- `immutable` = this exact URL will never change.
+- `stale-while-revalidate=300` = after it expires, keep serving the old copy for up to 300 s while fetching a new one in the background.
+- `no-store` = don't cache at all.
 
 ```http
 Cache-Control: public, max-age=31536000, immutable   # versioned static file: cache for a year
@@ -85,19 +92,21 @@ Cache-Control: private, no-store                      # per-user data: never cac
 ETag: "v7"                                            # lets the edge revalidate with 304
 ```
 
+An <Term t="etag">ETag</Term> is a version label. When a copy expires, the edge asks "is it still v7?" and, if so, gets a tiny `304 Not Modified` instead of the whole file again.
+
 ### The cache key
 
 The CDN stores each response under a **cache key**, usually the host + path (+ maybe some query parameters). Two common bugs:
 
 - **Key too narrow:** ignoring a query parameter that changes the response (`?size=small` vs `?size=large`) serves the wrong image.
-- **Key too wide:** including things that don't change the response (tracking params like `?utm_source=…`, or every cookie) splits one object into thousands of copies, and the hit ratio collapses.
+- **Key too wide:** including things that don't change the response (tracking params like `?utm_source=…` that marketing tools add to links, or every <Term t="cookie">cookie</Term>) splits one object into thousands of copies, and the hit ratio collapses.
 
 ### Invalidation
 
 Same problem as any cache: how do you update content that's already copied to 300 edges?
 
 - **Versioned file names (best):** `app.3f9a2c.js`, `cat.v8.jpg`. A new version is a new URL, so the old one just expires. Lets you cache static files "forever".
-- **Purge API:** tell the CDN to drop a path or a tag everywhere. Takes seconds to minutes to spread; useful for mistakes and urgent removals.
+- **<Term t="purge">Purge</Term> API:** tell the CDN to drop a path or a tag everywhere. Takes seconds to minutes to spread; useful for mistakes and urgent removals.
 - **Short TTL + revalidation:** for content that changes but tolerates a little staleness.
 
 ## What to put on a CDN
@@ -108,13 +117,13 @@ Same problem as any cache: how do you update content that's already copied to 30
 | JS, CSS, fonts (versioned names) | Anything that must be up to date this second |
 | Public HTML pages, docs, product pages | Write requests (`POST`, payments) |
 | Public API responses that are the same for everyone (`/trending`, prices updated every minute) | |
-| Video segments for streaming (HLS/DASH chunks) | |
+| Video segments for streaming (<Term t="hls">HLS/DASH</Term> chunks) | |
 
-Modern CDNs also run **code at the edge** (Cloudflare Workers, Lambda@Edge): redirects, auth checks, A/B tests, image resizing, even small APIs. Mention it if the design needs per-request logic close to users.
+Modern CDNs also run **<Term t="edge-compute">code at the edge</Term>** (Cloudflare Workers, Lambda@Edge): redirects, auth checks, A/B tests, image resizing, even small APIs. Mention it if the design needs per-request logic close to users.
 
 ### Video streaming is a CDN problem
 
-Netflix, YouTube and Hotstar cut each video into **small segments** (2–10 s each) at several quality levels. The player downloads segments one by one, switching quality as bandwidth changes (**adaptive bitrate**). Each segment is a small static file, which is perfect for a CDN. Netflix even puts its own cache servers inside ISPs' networks (Open Connect) so the bytes barely travel.
+Netflix, YouTube and Hotstar cut each video into **small segments** (2–10 s each) at several quality levels. The player downloads segments one by one, switching quality as bandwidth changes (**adaptive bitrate**). Each segment is a small static file, which is perfect for a CDN. Netflix even puts its own cache servers inside <Term t="isp">ISPs'</Term> networks (Open Connect) so the bytes barely travel.
 
 <Soundbite>
 "All static assets go on a pull CDN with versioned file names, so we can cache them for a year and never purge. Public pages get a short max-age with stale-while-revalidate. Per-user responses are marked private so they never get cached at the edge. That should take most read traffic off the origin."
@@ -136,7 +145,7 @@ Netflix, YouTube and Hotstar cut each video into **small segments** (2–10 s ea
 - **Purging instead of versioning** static files.
 - **Bad cache keys**: tracking parameters and cookies in the key destroy the hit ratio.
 - **Assuming the CDN fixes slow APIs.** It only helps responses that are cacheable or that benefit from edge connection reuse.
-- **Forgetting the origin during a mass miss**: a purge-all or a new CDN config can send all traffic to the origin at once. Protect it (origin shield, rate limits).
+- **Forgetting the origin during a mass miss**: a purge-all or a new CDN config can send all traffic to the origin at once. Protect it (<Term t="origin-shield">origin shield</Term>, <Term t="rate-limiting">rate limits</Term>).
 :::
 
 <Quiz

@@ -14,6 +14,7 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 [Part one](/hld/building-blocks/caching/) put a cache in front of the database. Three questions follow in every interview, and this lesson answers them:
 
@@ -30,7 +31,7 @@ A cache is small on purpose. When it's full and a new item arrives, something mu
 | **LRU** (Least Recently Used) | The item not used for the longest time | Most real workloads. **The default.** | A one-time scan of many items flushes out popular ones |
 | **LFU** (Least Frequently Used) | The item used the fewest times | Stable popular items (top products) | Slow to adapt when popularity changes; old "famous" items hang around |
 | **FIFO** (First In, First Out) | The oldest item, regardless of use | Very simple | Evicts popular items just because they're old |
-| **TTL** (Time To Live) | Items past their expiry time | Keeping data fresh | Not a size limit by itself; usually combined with LRU |
+| **<Term t="ttl">TTL</Term>** (Time To Live) | Items past their expiry time | Keeping data fresh | Not a size limit by itself; usually combined with LRU |
 | **Random** | A random item | Almost free to run | Unpredictable |
 
 Try them. The same requests go to all three caches at once. Try the **"Hot key"** preset: notice LFU and LRU keep `A`, but watch what FIFO does. Then try **"Scan"**: a sequence of one-off keys that's bad for all of them.
@@ -40,23 +41,23 @@ Try them. The same requests go to all three caches at once. Try the **"Hot key"*
 Things to notice:
 
 - In **Hot key**, `A` is requested every other time. LRU keeps it because it's always recent. LFU keeps it because its count is high. FIFO throws it out just because it got old.
-- In **Scan**, every key is new until the sequence repeats. Hit ratio is terrible for every policy. That's a real problem: a batch job reading every row once can **wipe a cache**. Some systems guard against it (e.g. scan-resistant variants of LRU).
+- In **Scan**, every key is new until the sequence repeats. Hit ratio is terrible for every policy. That's a real problem: a <Term t="batch-job">batch job</Term> reading every row once can **wipe a cache**. Some systems guard against it (e.g. scan-resistant variants of LRU).
 - In **Burst then repeat**, LFU keeps X and Y because they were popular early. That's LFU's weakness: it remembers the past too well.
 
 ### How LRU is built (a favourite interview follow-up)
 
-LRU needs two things to be fast (O(1) for both get and put):
+LRU needs two things to be fast (<Term t="big-o">O(1)</Term> for both get and put, meaning the time doesn't grow as the cache gets bigger):
 
 - A **hash map** from key → node, to find any item instantly.
 - A **doubly linked list** ordered by use: most recent at the head, least recent at the tail.
 
-On **get**: find the node via the map, move it to the head. On **put**: add at the head; if full, remove the tail node (and its map entry). This exact problem is "LRU cache" on LeetCode and a common LLD question. We'll build it in the LLD track.
+On **get**: find the node via the map, move it to the head. On **put**: add at the head; if full, remove the tail node (and its map entry). This exact problem is "LRU cache" on LeetCode (the coding-practice site) and a common LLD question. We'll build it in the LLD track.
 
 ## Invalidation: keeping the cache correct
 
 > "There are only two hard things in Computer Science: cache invalidation and naming things." — Phil Karlton
 
-The data in a cache is a **copy**. When the original changes, the copy is now **stale** (out of date). Your options:
+The data in a cache is a **copy**. When the original changes, the copy is now **<Term t="stale">stale</Term>** (out of date). "Invalidation" means making sure stale copies get thrown away or refreshed. Your options:
 
 ### 1. Time-based expiry (TTL)
 
@@ -70,7 +71,7 @@ Every key gets a time to live, like 5 minutes. After that it disappears and the 
 
 When data changes, update the database, then **delete** the cache key. The next read reloads it.
 
-Why **delete** and not **update** the cache? Because of races. Imagine two writes at nearly the same time:
+Why **delete** and not **update** the cache? Because of <Term t="race-condition">race conditions</Term>: two requests running at the same time can finish in an unlucky order. Imagine two writes at nearly the same time:
 
 1. Request A writes `price = 10` to the database.
 2. Request B writes `price = 12` to the database.
@@ -81,11 +82,11 @@ The database says 12 but the cache says 10, **forever** (until the TTL runs out)
 
 ### 3. Event-based invalidation
 
-The database publishes change events (often via **CDC: change data capture**, reading the database's log). A worker listens and deletes the affected cache keys. This catches **every** change, even ones made by other services or by hand, and keeps cache logic out of app code.
+The database publishes change events (often via **<Term t="cdc">CDC: change data capture</Term>**, reading the database's internal log of every change). A <Term t="worker">worker</Term> (a background program) listens and deletes the affected cache keys. This catches **every** change, even ones made by other services or by hand, and keeps cache logic out of app code.
 
 ### 4. Versioned keys
 
-Put a version in the key: `product:42:v7`. When the product changes, bump the version to `v8`. Old keys are never read again and simply expire. Very common for static files (`app.3f9a2c.js`) and CDN content.
+Put a version in the key: `product:42:v7`. When the product changes, bump the version to `v8`. Old keys are never read again and simply expire. Very common for static files (`app.3f9a2c.js`) and <Term t="cdn">CDN</Term> content.
 
 ### How fresh is fresh enough?
 
@@ -95,7 +96,7 @@ This depends on the requirements, which is why you asked about consistency in st
 |---|---|---|
 | Like counts, view counts | Seconds to minutes | Long TTL, maybe write-behind |
 | Product description | Minutes | TTL + delete on write |
-| User's own profile right after editing | No ("read your own writes") | Delete on write, or read from DB for the owner for a short time |
+| User's own profile right after editing | No ("read your own writes": you must see your own change immediately) | Delete on write, or read from DB for the owner for a short time |
 | Bank balance, seat availability, stock | **No** | Don't cache, or cache only for display and always check the DB before acting |
 
 ## When caches go wrong
@@ -104,10 +105,12 @@ These four problems come up a lot in deep dives. Know their names and fixes.
 
 ### Cache stampede (thundering herd)
 
+The name says it: a herd of requests all charging at the database at once.
+
 A very popular key expires. In the next millisecond, **thousands of requests** all miss at once, and all hit the database together to rebuild the same value. The database falls over.
 
 Fixes:
-- **Request coalescing / locking:** the first request to miss takes a lock and rebuilds; the others wait briefly and then read the fresh value. Only one database query.
+- **Request coalescing / locking:** the first request to miss takes a lock (a flag only one request can hold at a time) and rebuilds; the others wait briefly and then read the fresh value. Only one database query.
 - **Early refresh:** refresh popular keys in the background **before** they expire.
 - **Stale-while-revalidate:** keep serving the old value while one request fetches the new one.
 
@@ -116,9 +119,9 @@ Fixes:
 **Many** keys expire at the same moment (for example, all were loaded at startup with the same 1-hour TTL). Same result as a stampede, but across lots of keys. Also happens when a whole cache cluster restarts.
 
 Fixes:
-- **Add random jitter to TTLs:** instead of exactly 3600 s, use 3600 ± 300 s, so expiries spread out.
+- **Add random <Term t="jitter">jitter</Term> to TTLs:** instead of exactly 3600 s, use 3600 ± 300 s, so expiries spread out.
 - **Warm the cache** before sending traffic to a new cache cluster.
-- **Rate-limit** or use circuit breakers in front of the database.
+- **<Term t="rate-limiting">Rate-limit</Term>** or use <Term t="circuit-breaker">circuit breakers</Term> in front of the database.
 
 ### Cache penetration
 
@@ -126,12 +129,12 @@ Requests for keys that **don't exist** (e.g. `user:-1`, or an attacker requestin
 
 Fixes:
 - **Cache the "not found" result** too, with a short TTL.
-- Use a **Bloom filter**: a tiny structure that can say "this key definitely doesn't exist" so you skip the database entirely.
+- Use a **<Term t="bloom-filter">Bloom filter</Term>**: a tiny structure that can say "this key definitely doesn't exist" so you skip the database entirely.
 - Validate inputs (reject obviously bad IDs).
 
 ### Hot key
 
-One key gets a huge share of traffic (a celebrity's profile, a flash-sale product). Even a cache has limits, and if that key lives on **one** cache node, that node melts.
+One key gets a huge share of traffic (a celebrity's profile, a flash-sale product). It's a <Term t="hot-spot">hot spot</Term>. Even a cache has limits, and if that key lives on **one** cache node, that node melts.
 
 Fixes:
 - **Local cache** for the hottest keys in each app server (tiny, short TTL).
