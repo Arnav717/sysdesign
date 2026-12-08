@@ -1181,6 +1181,207 @@ export const GLOSSARY = {
 		def: 'A timer that restarts or shuts down a machine if it stops checking in, so a stuck node can\'t keep acting.',
 	},
 
+	// ── Specialised storage ──────────────────────────────────────────────
+	'page-split': {
+		term: 'Page split',
+		def: 'When a B-tree page is full and a new key must go in the middle, the database splits the page in two. Random IDs cause many splits; increasing IDs just add to the end.',
+	},
+	rfc: {
+		term: 'RFC',
+		def: 'Request for Comments: the official numbered documents that define internet standards, like RFC 9562 for UUIDs.',
+	},
+	ulid: {
+		term: 'ULID',
+		def: 'A 128-bit ID format with a timestamp first and randomness after, written as 26 characters. Same idea as UUIDv7, but older.',
+	},
+	'custom-epoch': {
+		term: 'Custom epoch',
+		def: 'The starting moment a timestamp counts from. Unix time counts from 1 January 1970; Snowflake counts from a recent date to make the 41 bits last longer.',
+	},
+	bits: {
+		term: 'Bits (64-bit, 128-bit)',
+		def: 'A bit is a single 0 or 1. A 64-bit number can hold about 18 quintillion values; it is the normal size of an integer in databases and code.',
+	},
+	base62: {
+		term: 'Base62',
+		def: 'Writing a number using 62 symbols (0–9, a–z, A–Z) instead of 10 digits, so it becomes much shorter: a 13-digit number fits in 7 characters.',
+	},
+	sha256: {
+		term: 'SHA-256',
+		def: 'A cryptographic hash function: turns any data into a 256-bit fingerprint. Tiny changes give a totally different fingerprint, and two different inputs practically never match.',
+	},
+	salt: {
+		term: 'Salt',
+		def: 'Extra random data mixed into the input before hashing, so the same input can give a different hash (useful to retry after a collision).',
+	},
+	'block-cipher': {
+		term: 'Block cipher',
+		def: 'An encryption function that scrambles a fixed-size number into another number of the same size, reversibly. Handy for turning sequential IDs into random-looking ones.',
+	},
+	blob: {
+		term: 'Blob',
+		def: 'Binary large object: a file treated as one lump of bytes, like a photo, video or PDF.',
+		link: '/hld/building-blocks/object-storage/',
+	},
+	metadata: {
+		term: 'Metadata',
+		def: 'Data about data: for a photo, its owner, size, upload time and where it is stored, but not the image bytes themselves.',
+	},
+	'object-stores': {
+		term: 'GCS / Azure Blob / R2 / MinIO',
+		def: 'Object storage services like S3: Google Cloud Storage, Microsoft Azure Blob Storage, Cloudflare R2, and MinIO (open-source software you run yourself).',
+	},
+	'erasure-coding': {
+		term: 'Erasure coding',
+		def: 'Splitting data into pieces plus extra "parity" pieces, so any few lost pieces can be rebuilt from the rest. As safe as several full copies, using much less space.',
+	},
+	'presigned-url': {
+		term: 'Pre-signed URL',
+		def: 'A temporary link your server creates and signs, allowing whoever has it to upload or download one specific file directly from object storage for a few minutes.',
+		link: '/hld/building-blocks/object-storage/#uploading-dont-proxy-bytes-through-your-servers',
+	},
+	checksum: {
+		term: 'Checksum',
+		def: 'A short value computed from data (often a hash). If the data changes or gets corrupted, the checksum no longer matches.',
+	},
+	tus: {
+		term: 'tus',
+		def: 'An open protocol for resumable file uploads over HTTP: the client can ask how much arrived and continue from there.',
+	},
+	manifest: {
+		term: 'Manifest',
+		def: 'A list describing what makes up something bigger, e.g. the ordered chunk hashes that together form one file.',
+	},
+	transcoding: {
+		term: 'Transcoding',
+		def: 'Converting a video (or audio) into other formats, sizes or quality levels, e.g. turning one 4K upload into 1080p, 720p and 480p versions.',
+	},
+	ocr: {
+		term: 'OCR',
+		def: 'Optical character recognition: reading the text out of an image, like a photo of a menu or a scanned receipt.',
+	},
+	'inverted-index': {
+		term: 'Inverted index',
+		def: 'A map from each word to the list of documents containing it, like the index at the back of a book. The core of every search engine.',
+		link: '/hld/building-blocks/search/#the-inverted-index',
+	},
+	stemming: {
+		term: 'Stemming',
+		def: 'Cutting words down to a common root so variants match: "pizzas" → "pizza", "running" → "run".',
+	},
+	'tf-idf': {
+		term: 'TF-IDF / BM25',
+		def: 'Standard formulas for text relevance: a document scores higher if it mentions the search word often (term frequency) and the word is rare overall (inverse document frequency). BM25 is the improved version.',
+	},
+	lucene: {
+		term: 'Lucene / Solr',
+		def: 'Lucene is the Java library that does the actual indexing and searching inside Elasticsearch, OpenSearch and Solr. Solr is another search server built on it.',
+	},
+	'near-real-time': {
+		term: 'Near-real-time',
+		def: 'Not instant, but within about a second. A new document in Elasticsearch becomes searchable after the next refresh.',
+	},
+	ngram: {
+		term: 'N-grams / edge n-grams',
+		def: 'Pieces of a word of length n. Edge n-grams are the beginnings: "pizza" → p, pi, piz, pizz, pizza. Indexing them makes prefix search fast.',
+	},
+	trie: {
+		term: 'Trie (prefix tree)',
+		def: 'A tree where each step down adds one letter, so all words starting with "piz" sit under the same branch. Perfect for autocomplete.',
+	},
+	'top-k': {
+		term: 'Top-K',
+		def: 'The K largest or most frequent items, e.g. the 10 most-used hashtags. Usually kept with a heap.',
+	},
+	debounce: {
+		term: 'Debounce',
+		def: 'Wait until the user stops typing for a moment (say 100 ms) before sending a request, instead of sending one on every keystroke.',
+	},
+	'nearest-neighbour': {
+		term: 'Nearest neighbour / HNSW',
+		def: 'Finding the items closest to a query vector. HNSW is a popular index that finds approximate nearest neighbours very fast by hopping through a layered graph.',
+	},
+	pgvector: {
+		term: 'pgvector',
+		def: 'A Postgres extension that adds a vector column type and similarity search, so you can do AI-style search inside your normal database.',
+	},
+	debezium: {
+		term: 'Debezium',
+		def: 'An open-source CDC tool: it reads a database\'s change log and publishes every change as an event, usually to Kafka.',
+	},
+	heap: {
+		term: 'Heap',
+		def: 'A data structure that always gives you the smallest (or largest) item quickly. A small heap of size K keeps a running top-K.',
+	},
+	sstable: {
+		term: 'SSTable',
+		def: 'Sorted string table: one of the sorted, never-edited files an LSM-tree database writes to disk.',
+		link: '/hld/building-blocks/databases/#lsm-trees-write-optimised',
+	},
+	'cuckoo-filter': {
+		term: 'Counting Bloom / cuckoo filter',
+		def: 'Variants of the Bloom filter that also support removing items, at a small cost in memory.',
+	},
+	hyperloglog: {
+		term: 'HyperLogLog',
+		def: 'A tiny structure (about 12 KB) that estimates how many distinct items it has seen, within 1–2%, even for billions of items.',
+		link: '/hld/building-blocks/probabilistic-structures/#hyperloglog-counting-unique-things',
+	},
+	sketch: {
+		term: 'Sketch',
+		def: 'A small summary of a large stream of data that answers one question approximately, like "how many distinct users?" or "how often did X appear?".',
+	},
+	'olap-engines': {
+		term: 'BigQuery / Druid / Presto',
+		def: 'Systems for fast analytical queries over huge datasets: BigQuery is Google\'s warehouse, Druid is built for real-time analytics, Presto (Trino) queries data where it lives.',
+	},
+	'skip-list': {
+		term: 'Skip list',
+		def: 'A sorted linked list with extra "express lane" links that skip ahead, giving fast search, insert and delete. Redis sorted sets use one.',
+	},
+	percentile: {
+		term: 'Percentile',
+		def: 'The value below which a given share of measurements fall. The 99th percentile (p99) of latency: 99% of requests were faster.',
+	},
+	'data-stream': {
+		term: 'Stream',
+		def: 'Data that keeps arriving one item at a time with no fixed end, like clicks or GPS pings. You process it as it flows, without storing it all first.',
+	},
+	'lat-lng': {
+		term: 'Latitude / longitude',
+		def: 'The two numbers that pin a point on Earth: latitude is north–south (−90 to 90), longitude is east–west (−180 to 180).',
+	},
+	base32: {
+		term: 'Base32',
+		def: 'Writing data with 32 symbols (digits and letters). Geohash uses it so each character stands for 5 bits of location.',
+	},
+	quadtree: {
+		term: 'Quadtree',
+		def: 'A tree that splits a square map area into 4 smaller squares, and splits crowded squares again, so dense areas get small cells and empty areas keep big ones.',
+		link: '/hld/building-blocks/geospatial/#quadtree-cells-that-adapt-to-density',
+	},
+	's2-h3': {
+		term: 'S2 / H3',
+		def: 'Systems that divide the whole globe into numbered cells at many sizes. S2 (Google) uses squares on a cube; H3 (Uber) uses hexagons.',
+		link: '/hld/building-blocks/geospatial/#s2-and-h3-cells-on-a-sphere',
+	},
+	'space-filling-curve': {
+		term: 'Space-filling curve',
+		def: 'A line that winds through every cell of a 2-D grid, so each cell gets a 1-D number and nearby cells usually get nearby numbers.',
+	},
+	postgis: {
+		term: 'PostGIS',
+		def: 'A Postgres extension for geographic data: shapes, distances, "within 3 km" queries and map-aware indexes (R-tree / GiST).',
+	},
+	'r-tree': {
+		term: 'R-tree / GiST',
+		def: 'Indexes for 2-D shapes: they group nearby objects into nested bounding boxes, so a map query only checks boxes that overlap it. GiST is Postgres\'s framework for them.',
+	},
+	eta: {
+		term: 'ETA',
+		def: 'Estimated time of arrival: how long until a driver or order arrives, based on road distance and traffic, not straight-line distance.',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

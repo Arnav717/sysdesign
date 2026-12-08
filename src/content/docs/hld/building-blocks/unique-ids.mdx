@@ -14,8 +14,9 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-Every order, message, post and payment needs an **ID**. On one database, that's easy: `AUTO_INCREMENT` gives 1, 2, 3… But once you have [many shards](/hld/building-blocks/sharding/) or many services creating records, each one counting on its own would hand out duplicate IDs. And one central counter would be a bottleneck and a single point of failure.
+Every order, message, post and payment needs an **ID**. On one database, that's easy: <Term t="auto-increment">`AUTO_INCREMENT`</Term> gives 1, 2, 3… But once you have [many shards](/hld/building-blocks/sharding/) or many services creating records, each one counting on its own would hand out duplicate IDs. And one central counter would be a <Term t="bottleneck">bottleneck</Term> and a <Term t="spof">single point of failure</Term>.
 
 So, how do thousands of machines create IDs that never collide, without asking each other?
 
@@ -27,9 +28,9 @@ Write the requirements down first. They decide the answer.
 |---|---|
 | **Unique** | Non-negotiable |
 | **No coordination** | Each server generates IDs alone, fast, even if others are down |
-| **Roughly sorted by time** | Newest-first queries and pagination for free; B-tree indexes stay compact because inserts go to the end |
-| **Compact** | 64-bit integers are smaller and faster to index than 128-bit values or strings |
-| **Not guessable** (sometimes) | Sequential public IDs leak business volume ("order 1,000,231") and invite scraping |
+| **Roughly sorted by time** | Newest-first queries and <Term t="pagination">pagination</Term> for free; <Term t="b-tree">B-tree</Term> indexes stay compact because inserts go to the end |
+| **Compact** | <Term t="bits">64-bit</Term> integers are smaller and faster to index than 128-bit values or strings |
+| **Not guessable** (sometimes) | Sequential public IDs leak business volume ("order 1,000,231") and invite <Term t="scraping">scraping</Term> |
 
 ## The options
 
@@ -44,11 +45,11 @@ Fine for a single database. Breaks with sharding. Two tricks extend it a little:
 
 `3f1e9c2a-7b44-4d0e-9a1b-6c0d2e5f8a71`. Generated anywhere, no coordination, collisions practically impossible.
 
-Downsides: **128 bits**, and **completely random**, so new rows are inserted all over the B-tree index instead of at the end. On big tables that means more page splits, more cache misses and slower writes. Not sortable by time.
+Downsides: **128 bits**, and **completely random**, so new rows are inserted all over the B-tree index instead of at the end. On big tables that means more <Term t="page-split">page splits</Term>, more cache misses and slower writes. Not sortable by time.
 
 ### UUIDv7: time first, then random
 
-Standardised in 2024 (RFC 9562). The first 48 bits are a millisecond timestamp, the rest are random. Still 128 bits and coordination-free, but **sorted by time**, so it's index-friendly. If you want UUIDs, **use v7**, not v4. (ULID is an older format with the same idea.)
+Standardised in 2024 (<Term t="rfc">RFC</Term> 9562). The first 48 bits are a millisecond timestamp, the rest are random. Still 128 bits and coordination-free, but **sorted by time**, so it's index-friendly. If you want UUIDs, **use v7**, not v4. (<Term t="ulid">ULID</Term> is an older format with the same idea.)
 
 ### Snowflake: 64-bit, time-sorted, no coordination
 
@@ -56,15 +57,15 @@ Twitter's design, also used (with variations) by Discord, Instagram and many oth
 
 <SnowflakeViz client:visible />
 
-- **41 bits of milliseconds** since a custom epoch: about **69 years** of IDs.
-- **10 bits of machine ID**: up to 1,024 generators. Assigned at startup (from config, or a coordination service like ZooKeeper/etcd).
+- **41 bits of milliseconds** since a <Term t="custom-epoch">custom epoch</Term> (a chosen start date): about **69 years** of IDs.
+- **10 bits of machine ID**: up to 1,024 generators. Assigned at startup (from config, or a coordination service like <Term t="etcd-zk">ZooKeeper/etcd</Term>).
 - **12 bits of sequence**: up to 4,096 IDs **per millisecond per machine**. If a machine runs out within one ms, it waits for the next millisecond.
 
 Because the timestamp is in the highest bits, **bigger ID = later**. You can even read the creation time straight out of the ID.
 
 ### The clock problem
 
-Snowflake trusts the machine's clock. If NTP moves the clock **backwards** (say by 5 ms), the generator could reuse timestamps and produce **duplicates**. Real generators:
+Snowflake trusts the machine's clock. If <Term t="ntp">NTP</Term> moves the clock **backwards** (say by 5 ms), the generator could reuse timestamps and produce **duplicates**. Real generators:
 
 - Remember the last timestamp, and if the clock goes backwards, **wait** until it catches up (or refuse to generate for a short gap).
 - Make sure two machines never share a machine ID, even briefly during deploys.
@@ -86,8 +87,8 @@ IDs are "roughly" sorted: two machines' clocks differ by a few ms, so IDs create
 
 URL shorteners, invite codes and order references need **short** strings, not 19-digit numbers. Two approaches:
 
-- **Encode a unique number in base62** (`0-9a-zA-Z`): 7 characters cover 62⁷ ≈ **3.5 trillion** values. Take a Snowflake or a counter-block ID and convert it. No collisions by construction. Downside: consecutive IDs give similar-looking codes, so if that matters, scramble the number first (multiply by a large odd constant modulo 2⁶⁴, or use a small block cipher) before encoding.
-- **Hash the long URL** (e.g. first 7 characters of base62(SHA-256(url))): same URL → same code, but **collisions** are possible, so you must check and retry with a salt.
+- **Encode a unique number in <Term t="base62">base62</Term>** (`0-9a-zA-Z`): 7 characters cover 62⁷ ≈ **3.5 trillion** values. Take a Snowflake or a counter-block ID and convert it. No collisions by construction. Downside: consecutive IDs give similar-looking codes, so if that matters, scramble the number first (multiply by a large odd constant modulo 2⁶⁴, or use a small <Term t="block-cipher">block cipher</Term>) before encoding.
+- **Hash the long URL** (e.g. first 7 characters of base62(<Term t="sha256">SHA-256</Term>(url))): same URL → same code, but **collisions** (two URLs getting the same code) are possible, so you must check and retry with a <Term t="salt">salt</Term>.
 
 The first is the usual interview answer. We use it in the URL shortener problem.
 

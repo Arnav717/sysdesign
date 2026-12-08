@@ -14,6 +14,7 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 Some questions are expensive to answer exactly at scale:
 
@@ -21,16 +22,16 @@ Some questions are expensive to answer exactly at scale:
 - "How many **unique** visitors did this page get today?"
 - "Which hashtags are the **most frequent** this hour?"
 
-An exact answer means storing every item. **Probabilistic data structures** answer with a small, known error, using a tiny, fixed amount of memory, often kilobytes instead of gigabytes. When "about right" is good enough, they're the standard tool, and naming them at the right moment impresses interviewers.
+An exact answer means storing every item. **Probabilistic data structures** answer with a small, known error ("about 1% off"), using a tiny, fixed amount of memory, often kilobytes instead of gigabytes. When "about right" is good enough, they're the standard tool, and naming them at the right moment impresses interviewers.
 
 ## Bloom filter: "definitely not" or "maybe"
 
 A Bloom filter answers **"is X in the set?"** with either:
 
 - **"Definitely not"**: always correct.
-- **"Maybe"**: usually correct, occasionally a **false positive**.
+- **"Maybe"**: usually correct, occasionally a **<Term t="false-positive">false positive</Term>**.
 
-How it works: a bit array (all zeros) and **k** hash functions.
+How it works: a bit array (a long row of 0/1 switches, all starting at 0) and **k** <Term t="hash-function">hash functions</Term>.
 
 - **Add X:** hash X with each function, set those k bits to 1.
 - **Check X:** hash X the same way. If **any** of those bits is 0, X was never added. If all are 1, it **probably** was (other items may have set those bits).
@@ -41,13 +42,13 @@ Things to notice:
 
 - A "no" is never wrong. False **negatives** are impossible (as long as you never remove items).
 - As the filter fills up, false positives become more common. You size it in advance: about **10 bits per item gives ~1% false positives** (with ~7 hash functions). A billion items ≈ 1.2 GB, versus tens of GB for the actual keys.
-- You **can't delete** from a basic Bloom filter (clearing a bit might remove other items). **Counting Bloom filters** or **cuckoo filters** support deletes.
+- You **can't delete** from a basic Bloom filter (clearing a bit might remove other items). <Term t="cuckoo-filter">**Counting Bloom filters** or **cuckoo filters**</Term> support deletes.
 
 Where they show up:
 
 | Use | How |
 |---|---|
-| **Skip disk reads in databases** | Each SSTable in Cassandra/RocksDB has a Bloom filter; a "no" avoids reading that file ([LSM trees](/hld/building-blocks/databases/)) |
+| **Skip disk reads in databases** | Each <Term t="sstable">SSTable</Term> in Cassandra/RocksDB has a Bloom filter; a "no" avoids reading that file ([LSM trees](/hld/building-blocks/databases/)) |
 | **Cache penetration** | Check "does this ID exist?" before hitting the DB for requests with fake IDs ([caching](/hld/building-blocks/caching/)) |
 | **"Already seen" checks** | Web crawler: has this URL been crawled? Feed: has the user seen this post? |
 | **Username availability** | Fast "definitely available"; confirm "maybe taken" in the DB |
@@ -57,14 +58,14 @@ Where they show up:
 
 "How many **distinct** users visited today?" Exact counting means keeping a set of every user ID seen: hundreds of MB per counter, and you might want millions of counters (per page, per day).
 
-**HyperLogLog (HLL)** estimates distinct counts with about **1–2% error using ~12 KB**, no matter whether the true count is a thousand or a billion.
+**<Term t="hyperloglog">HyperLogLog</Term> (HLL)** estimates distinct counts with about **1–2% error using ~12 KB**, no matter whether the true count is a thousand or a billion.
 
 The intuition: hash each item to a random-looking bit string. Rare patterns indicate many items. If you've seen a hash starting with 20 zeros, you've probably seen around 2²⁰ distinct items, because each extra leading zero is half as likely. HLL makes this reliable by splitting hashes into thousands of buckets and averaging.
 
 Two more properties make it practical:
 
-- **Mergeable:** the union of two HLLs is just a cheap merge. Daily uniques for a week = merge 7 daily sketches. (You can't add up exact daily counts, since the same user appears on several days.)
-- **Built in:** Redis has `PFADD` / `PFCOUNT` / `PFMERGE`. BigQuery, Druid, Presto and others have approximate distinct counts built on it.
+- **Mergeable:** the union of two HLLs is just a cheap merge. Daily uniques for a week = merge 7 daily <Term t="sketch">sketches</Term>. (You can't add up exact daily counts, since the same user appears on several days.)
+- **Built in:** Redis has `PFADD` / `PFCOUNT` / `PFMERGE`. <Term t="olap-engines">BigQuery, Druid, Presto</Term> and others have approximate distinct counts built on it.
 
 Use it for unique visitors, unique searchers, distinct IPs, "people who viewed this", where 1% error is fine. Don't use it for billing.
 
@@ -77,14 +78,14 @@ Use it for unique visitors, unique searchers, distinct IPs, "people who viewed t
 
 Collisions can only **add** to a counter, never subtract, so the estimate is never too low, and the minimum across rows is usually close. Memory is fixed regardless of how many distinct items there are.
 
-Combined with a small **heap** of the current top candidates, it gives **heavy hitters / top-K**: trending hashtags, most-viewed videos, hottest cache keys, top talkers in network traffic. We use it in the top-K problem.
+Combined with a small **<Term t="heap">heap</Term>** of the current top candidates, it gives **heavy hitters / <Term t="top-k">top-K</Term>**: trending hashtags, most-viewed videos, hottest cache keys, top talkers in network traffic. We use it in the top-K problem.
 
 ## Others worth one sentence each
 
-- **Skip list:** a sorted linked list with "express lanes" for O(log n) search; Redis sorted sets use one (leaderboards).
-- **Merkle tree:** a tree of hashes; compare two replicas by comparing root hashes and descending only into differing branches (anti-entropy in Cassandra/DynamoDB, Git, blockchains).
-- **Reservoir sampling:** keep a uniform random sample of a stream of unknown length.
-- **T-digest:** accurate percentiles (p99 latency) from a stream, mergeable across servers.
+- **<Term t="skip-list">Skip list</Term>:** a sorted linked list with "express lanes" for O(log n) search; Redis sorted sets use one (leaderboards).
+- **<Term t="merkle-tree">Merkle tree</Term>:** a tree of hashes; compare two replicas by comparing root hashes and descending only into differing branches (anti-entropy in Cassandra/DynamoDB, Git, blockchains).
+- **Reservoir sampling:** keep a uniform random sample of a <Term t="data-stream">stream</Term> of unknown length.
+- **T-digest:** accurate <Term t="percentile">percentiles</Term> (p99 latency) from a stream, mergeable across servers.
 
 ## Choosing
 

@@ -14,12 +14,13 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 "Restaurants within 3 km", "drivers near the pickup", "hotels in this map view". **Proximity search** shows up in Uber, Swiggy, Zomato, Yelp, Airbnb and Google Maps questions. The challenge is doing it in milliseconds over millions of locations, some of which move every few seconds.
 
 ## Why a normal index isn't enough
 
-Store `lat` and `lng` columns with an index on each, and query:
+Store `lat` and `lng` (<Term t="lat-lng">latitude and longitude</Term>) columns with an <Term t="index">index</Term> on each, and query:
 
 ```sql
 SELECT * FROM restaurants
@@ -30,7 +31,7 @@ The database can use **one** index well, say on `lat`. That gives a thin **strip
 
 ## Geohash: turn a location into a string
 
-A **geohash** divides the world into a grid recursively: split longitude in half (left = 0, right = 1), then latitude in half, and keep alternating. The bits are encoded in base32 into a short string:
+A **<Term t="geohash">geohash</Term>** divides the world into a grid recursively, like zooming into a map again and again: split longitude in half (left = 0, right = 1), then latitude in half, and keep alternating. The bits are encoded in <Term t="base32">base32</Term> into a short string. Each extra character zooms in further:
 
 | Length | Cell size (approx.) | Good for |
 |---|---|---|
@@ -39,7 +40,7 @@ A **geohash** divides the world into a grid recursively: split longitude in half
 | 6 | 1.2 km × 0.6 km | A few streets |
 | 7 | 153 m × 153 m | A block |
 
-The key property: **places that share a prefix are in the same cell**. `tdr1y` (central Bengaluru) contains `tdr1yv`, `tdr1yw`… So "everything in this cell" is a **prefix query**, which a plain B-tree index (or a Redis sorted set) answers fast.
+The key property: **places that share a prefix are in the same cell**. `tdr1y` (central Bengaluru) contains `tdr1yv`, `tdr1yw`… So "everything in this cell" is a **prefix query** ("all codes starting with `tdr1y`"), which a plain B-tree index (or a Redis <Term t="sorted-set">sorted set</Term>) answers fast.
 
 ### The edge problem
 
@@ -57,7 +58,7 @@ What to notice:
 
 ## Quadtree: cells that adapt to density
 
-A **quadtree** starts with one square for the whole area and **splits any square holding too many places into four**. Dense city centres end up with tiny cells, empty areas keep big ones, so every leaf holds roughly the same number of places.
+A **<Term t="quadtree">quadtree</Term>** starts with one square for the whole area and **splits any square holding too many places into four**. Dense city centres end up with tiny cells, empty areas keep big ones, so every leaf holds roughly the same number of places.
 
 - To search, walk down the tree and check only leaves that touch the search area.
 - Usually built **in memory** (it's a tree of pointers, not database rows), and rebuilt or updated as data changes. Good for a "nearby places" service where places change slowly: a few hundred MB of RAM holds hundreds of millions of points.
@@ -65,9 +66,9 @@ A **quadtree** starts with one square for the whole area and **splits any square
 
 ## S2 and H3: cells on a sphere
 
-Geohash and simple quadtrees work on a flat lat/lng grid, which distorts badly near the poles. Production systems often use **hierarchical cell systems designed for the sphere**:
+Geohash and simple quadtrees work on a flat lat/lng grid, which distorts badly near the poles. Production systems often use **hierarchical cell systems designed for the sphere** (<Term t="s2-h3">S2 and H3</Term>):
 
-- **S2** (Google): projects the Earth onto a cube and uses quadtree cells on each face, numbered along a space-filling curve. Any region can be covered by a set of cell IDs, which become integer range scans. Used by Google Maps, Foursquare, MongoDB.
+- **S2** (Google): projects the Earth onto a cube and uses quadtree cells on each face, numbered along a <Term t="space-filling-curve">space-filling curve</Term>. Any region can be covered by a set of cell IDs, which become integer range scans. Used by Google Maps, Foursquare, MongoDB.
 - **H3** (Uber): a grid of **hexagons** at 16 resolutions. Hexagons have **6 equidistant neighbours** (squares have 4 edge and 4 corner neighbours at different distances), which makes "rings around a point", surge-pricing zones and supply–demand heatmaps clean.
 
 In an interview: "geohash" is a fine answer; mention **H3** for ride-hailing or **S2** for maps as a bonus.
@@ -76,7 +77,7 @@ In an interview: "geohash" is a fine answer; mention **H3** for ride-hailing or 
 
 | Tool | What it offers | Use when |
 |---|---|---|
-| **PostGIS** (Postgres) | Real geometry types, R-tree/GiST indexes, `ST_DWithin`, polygons | Places that change slowly, complex shapes (delivery zones), you already use Postgres |
+| **<Term t="postgis">PostGIS</Term>** (Postgres) | Real geometry types, <Term t="r-tree">R-tree/GiST</Term> indexes, `ST_DWithin`, polygons | Places that change slowly, complex shapes (delivery zones), you already use Postgres |
 | **Redis GEO** | `GEOADD`, `GEOSEARCH` by radius/box; geohash in a sorted set under the hood | **Fast-moving points** (drivers), hot read/write paths |
 | **Elasticsearch** | `geo_point`, `geo_distance` queries combined with text search | "Pizza places near me, open now, rated 4+" |
 | **In-memory quadtree / H3 service** | Full control, extreme throughput | Very high-scale custom services (Uber-style) |
@@ -85,13 +86,13 @@ In an interview: "geohash" is a fine answer; mention **H3** for ride-hailing or 
 
 Restaurants barely move; drivers move constantly. A city with 50,000 active drivers sending a location every 4 seconds produces ~12,500 updates per second.
 
-- **Don't write every ping to the main database.** Keep **current** locations in memory: Redis GEO, or an in-memory index keyed by H3/geohash cell (`cell → set of driver IDs`).
+- **Don't write every ping to the main database.** Keep **current** locations in memory (<Term t="ram">RAM</Term>): Redis GEO, or an in-memory index keyed by H3/geohash cell (`cell → set of driver IDs`).
 - On each ping, update the driver's position; if they crossed into a new cell, move them between cell sets.
 - **Expire stale drivers** (no ping for 30 s → not available).
 - Shard by **region / city or cell**, since queries are local.
 - Send location history to a separate pipeline (Kafka → storage) for trips, ETAs and analytics.
 
-To match a rider: look up drivers in the rider's cell and neighbouring rings, rank by ETA (road distance, not straight-line), and offer the trip to the best candidate.
+To match a rider: look up drivers in the rider's cell and neighbouring rings, rank by <Term t="eta">ETA</Term> (road distance, not straight-line), and offer the trip to the best candidate.
 
 <Soundbite>
 "Restaurant locations change rarely, so they live in Postgres with PostGIS, and a nearby search uses a geohash-6 prefix over the user's cell and its 8 neighbours, then filters by real distance and ranks by rating and ETA. Driver locations are different: they update every few seconds, so we keep only current positions in Redis, keyed by H3 cell and sharded by city, with a 30-second expiry so offline drivers disappear."

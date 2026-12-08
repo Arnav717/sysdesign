@@ -15,6 +15,7 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 Search for "cheese pizza" on a food app with 10 million menu items. The obvious SQL is:
 
@@ -22,7 +23,7 @@ Search for "cheese pizza" on a food app with 10 million menu items. The obvious 
 SELECT * FROM items WHERE description LIKE '%cheese%' AND description LIKE '%pizza%';
 ```
 
-A B-tree index can't help with `%cheese%` (the match can start anywhere), so the database reads **every row**. It also can't handle "pizzas" vs "pizza", typos, or ranking the best match first. For real search, you need a different structure: an **inverted index**.
+A <Term t="b-tree">B-tree</Term> index can't help with `%cheese%` (the match can start anywhere), so the database reads **every row**. It also can't handle "pizzas" vs "pizza", typos, or ranking the best match first. For real search, you need a different structure: an **<Term t="inverted-index">inverted index</Term>**.
 
 ## The inverted index
 
@@ -41,14 +42,14 @@ Before indexing, and again at query time, text goes through an **analyzer**, so 
 1. **Tokenize:** split into words.
 2. **Normalise:** lowercase, remove accents (`café` → `cafe`).
 3. **Remove stop words:** `the`, `with`, `and` (optional).
-4. **Stem or lemmatise:** `pizzas` → `pizza`, `running` → `run`.
-5. Optional extras: **synonyms** (`tv` = `television`), **n-grams** for partial matches and typos.
+4. **<Term t="stemming">Stem</Term> or lemmatise:** `pizzas` → `pizza`, `running` → `run`.
+5. Optional extras: **synonyms** (`tv` = `television`), **<Term t="ngram">n-grams</Term>** for partial matches and typos.
 
 The same analyzer must run on documents and queries, or they won't meet.
 
 ## Ranking: which result comes first?
 
-Matching finds candidates; **ranking** orders them. The classic text-relevance score is **BM25** (an improved TF-IDF):
+Matching finds candidates; **ranking** orders them. The classic text-relevance score is **BM25** (an improved <Term t="tf-idf">TF-IDF</Term>). It boils down to three common-sense ideas:
 
 - **Term frequency:** a document mentioning "pizza" several times is more about pizza (with diminishing returns).
 - **Inverse document frequency:** rare words matter more. Matching "jalapenos" says more than matching "with".
@@ -58,12 +59,12 @@ Real products then mix in **business signals**: popularity, ratings, distance, f
 
 ## Search engines at scale: Elasticsearch / OpenSearch
 
-Elasticsearch (and its fork OpenSearch, and Solr) are built on the Lucene library. In system design terms:
+<Term t="elasticsearch">Elasticsearch</Term> (and its fork OpenSearch, and Solr) are built on the <Term t="lucene">Lucene</Term> library. In system design terms:
 
-- An **index** (like a table) is split into **shards**; each shard is a self-contained Lucene index. Shards have **replicas** for availability and read throughput.
-- A query is **scatter-gather**: the coordinating node sends it to one copy of every shard, each returns its top results, and the coordinator merges them.
-- **Near-real-time:** new documents become searchable after a **refresh** (about 1 s by default), not instantly.
-- It is **not** your source of truth. Treat it as a derived, rebuildable view.
+- An **index** (like a table) is split into **<Term t="sharding">shards</Term>**; each shard is a self-contained Lucene index. Shards have **<Term t="replica">replicas</Term>** for availability and read throughput.
+- A query is **<Term t="scatter">scatter-gather</Term>**: the coordinating node sends it to one copy of every shard, each returns its top results, and the coordinator merges them.
+- **<Term t="near-real-time">Near-real-time</Term>:** new documents become searchable after a **refresh** (about 1 s by default), not instantly.
+- It is **not** your <Term t="source-of-truth">source of truth</Term>. Treat it as a derived, rebuildable view.
 
 ## Keeping the index in sync
 
@@ -90,24 +91,24 @@ The data lives in your main database. How do changes reach the search index?
 	]}
 />
 
-Avoid **dual writes** (the app writing to the DB and then to Elasticsearch): if the second write fails, they silently disagree. CDC (or the [outbox pattern](/hld/building-blocks/message-queues/)) makes the database the single source, and the index **eventually consistent** with it.
+Avoid **<Term t="dual-write">dual writes</Term>** (the app writing to the DB and then to Elasticsearch): if the second write fails, they silently disagree. <Term t="cdc">CDC</Term> (or the [outbox pattern](/hld/building-blocks/message-queues/)) makes the database the single source, and the index **eventually consistent** with it.
 
 ## Typeahead / autocomplete
 
 Suggestions while typing ("piz…" → "pizza", "pizza hut") have stricter needs: results in **< 50 ms**, on **prefixes**, ranked by popularity.
 
 - **Edge n-grams** in the search engine: index `pizza` as `p`, `pi`, `piz`, `pizz`, `pizza`, so prefix lookups are exact term lookups.
-- **A trie** (prefix tree) of popular queries, with the **top-k completions precomputed at each node**, held in memory. Rebuilt periodically from search logs.
-- Cache heavily: the top few thousand prefixes cover most keystrokes. Debounce on the client (wait ~100 ms after typing stops).
+- **A <Term t="trie">trie</Term>** (prefix tree) of popular queries, with the **<Term t="top-k">top-k</Term> completions precomputed at each node**, held in memory. Rebuilt periodically from search logs.
+- Cache heavily: the top few thousand prefixes cover most keystrokes. <Term t="debounce">Debounce</Term> on the client (wait ~100 ms after typing stops).
 
 We build this in the typeahead problem.
 
 ## Vector search (semantic search)
 
-Keyword search misses meaning: "something cheesy and spicy" doesn't contain "jalapeno cheese burst". **Vector search** turns text (or images) into **embeddings**, numeric vectors where similar meanings are close together, and finds nearest neighbours using approximate indexes like **HNSW**. Elasticsearch, OpenSearch and Postgres (pgvector) support it, as do dedicated vector databases. Production search increasingly combines both: **hybrid search** = keyword (BM25) + vector, merged and re-ranked.
+Keyword search misses meaning: "something cheesy and spicy" doesn't contain "jalapeno cheese burst". **Vector search** turns text (or images) into **embeddings**, numeric vectors where similar meanings are close together, and finds <Term t="nearest-neighbour">nearest neighbours</Term> using approximate indexes like **HNSW**. Elasticsearch, OpenSearch and Postgres (<Term t="pgvector">pgvector</Term>) support it, as do dedicated vector databases. Production search increasingly combines both: **hybrid search** = keyword (BM25) + vector, merged and re-ranked.
 
 <Soundbite>
-"Postgres is the source of truth for menu items. Debezium streams changes into Kafka, and an indexer keeps an Elasticsearch index up to date, so search is about a second behind writes, which is fine. Queries use a standard analyzer with stemming and synonyms, BM25 for text relevance, then a re-rank that boosts open, nearby, highly rated restaurants. Autocomplete uses edge n-grams plus a cache of popular prefixes."
+"Postgres is the source of truth for menu items. <Term t="debezium">Debezium</Term> streams changes into Kafka, and an indexer keeps an Elasticsearch index up to date, so search is about a second behind writes, which is fine. Queries use a standard analyzer with stemming and synonyms, BM25 for text relevance, then a re-rank that boosts open, nearby, highly rated restaurants. Autocomplete uses edge n-grams plus a cache of popular prefixes."
 </Soundbite>
 
 <FollowUps
