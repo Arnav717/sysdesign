@@ -15,14 +15,15 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 **Replication** means keeping the **same data on several machines**. Each copy is a **replica**.
 
 You do it for three reasons:
 
-1. **Availability:** if one machine dies, others still have the data and can keep serving.
+1. **<Term t="availability">Availability</Term>:** if one machine dies, others still have the data and can keep serving.
 2. **Read scaling:** many replicas can answer reads in parallel.
-3. **Latency:** put a replica near users in each region.
+3. **<Term t="latency">Latency</Term>:** put a replica near users in each <Term t="region">region</Term>.
 
 Copying data is easy when it never changes. All the difficulty is in **changes**: how does a write reach every replica, and what do readers see while it's on its way?
 
@@ -30,9 +31,11 @@ There are three main designs.
 
 ## 1. Leader-follower (primary-replica)
 
-One replica is the **leader** (primary). **All writes go to the leader.** It sends a stream of changes (its replication log) to the **followers**, which apply them in the same order. Reads can go to any replica.
+One replica is the **leader** (primary). **All writes go to the leader.** It sends a stream of changes (its <Term t="replication-log">replication log</Term>) to the **followers**, which apply them in the same order. Reads can go to any replica.
 
-This is how PostgreSQL, MySQL, MongoDB replica sets and most relational setups work.
+This is how PostgreSQL, MySQL, <Term t="mongodb">MongoDB</Term> replica sets and most relational setups work.
+
+One choice matters a lot: when the leader gets a write, does it **wait** for followers to confirm they have it before telling the client "saved"? Waiting (**synchronous**) is safer but slower. Not waiting (**asynchronous**) is fast, but followers are a little behind. The animation shows both.
 
 <FlowAnimation
 	client:visible
@@ -73,7 +76,7 @@ This is how PostgreSQL, MySQL, MongoDB replica sets and most relational setups w
 
 ### Replication lag and what users notice
 
-With async replication, followers are slightly behind. That creates bugs users actually see:
+With async replication, followers are slightly behind. That delay is called **<Term t="replication-lag">replication lag</Term>**, usually milliseconds but sometimes seconds. It creates bugs users actually see:
 
 - **Read-your-writes:** a user edits their profile, the page reloads from a lagging follower, and the **old** name appears. They think the save failed.
   Fix: read the user's **own** data from the leader for a short time after they write (say, 10 s), or track the write's log position and only read from a follower that has caught up.
@@ -86,17 +89,17 @@ Say these out loud when you add read replicas. It shows you know what replicatio
 
 When the leader dies, a follower must be **promoted**:
 
-1. **Detect** the failure (usually a missed heartbeat for some seconds).
+1. **Detect** the failure (usually missed <Term t="heartbeat">heartbeats</Term> for some seconds).
 2. **Choose** the most up-to-date follower.
 3. **Reconfigure** clients and other followers to use the new leader.
 
 What goes wrong:
 
 - **Lost writes:** with async replication, writes the old leader accepted but never sent are gone.
-- **Split brain:** the old leader wasn't dead, just slow or cut off. Now **two leaders** accept writes and the data diverges. Prevent it with **fencing** (the old leader's writes are rejected once a new leader exists) and by using a consensus system (like etcd or ZooKeeper) to decide who's leader.
-- **Too-eager failover:** a short network blip triggers an unnecessary failover, which is disruptive by itself. Timeouts need tuning.
+- **<Term t="split-brain">Split brain</Term>:** the old leader wasn't dead, just slow or cut off. Now **two leaders** accept writes and the data diverges. Prevent it with **<Term t="fencing">fencing</Term>** (the old leader's writes are rejected once a new leader exists) and by using a consensus system (like <Term t="etcd-zk">etcd or ZooKeeper</Term>) to decide who's leader.
+- **Too-eager failover:** a short network blip triggers an unnecessary failover, which is disruptive by itself. <Term t="timeout">Timeouts</Term> need tuning.
 
-Managed databases (RDS, Cloud SQL, Aurora) automate this. In an interview, "managed Postgres with a synchronous standby in another zone and automatic failover" is a solid answer.
+<Term t="managed-db">Managed databases</Term> (RDS, Cloud SQL, Aurora) automate this. In an interview, "managed Postgres with a synchronous <Term t="standby">standby</Term> in another <Term t="availability-zone">zone</Term> and automatic failover" is a solid answer.
 
 ## 2. Multi-leader
 
@@ -109,16 +112,16 @@ Ways to resolve conflicts:
 
 | Strategy | How | Catch |
 |---|---|---|
-| **Last write wins (LWW)** | Keep the write with the latest timestamp | **Silently drops** the other write; clocks on different machines drift |
+| **Last write wins (LWW)** | Keep the write with the latest timestamp | **Silently drops** the other write; <Term t="clock-drift">clocks on different machines drift</Term> |
 | **Avoid conflicts** | Route all writes for one record (say, one user) to the same home region | Not always possible |
-| **Merge** | Combine both: union of cart items, CRDTs (data types designed to merge) | Only works for data that can merge sensibly |
+| **Merge** | Combine both: union of cart items, <Term t="crdt">CRDTs</Term> (data types designed to merge) | Only works for data that can merge sensibly |
 | **Ask the user / app** | Store both versions, resolve later | More app logic |
 
-Collaborative tools (Google Docs, Figma) and offline-first apps are really multi-leader systems: every device is a leader that syncs later. That's why they use CRDTs or operational transforms.
+Collaborative tools (Google Docs, Figma) and <Term t="offline-first">offline-first</Term> apps are really multi-leader systems: every device is a leader that syncs later. That's why they use CRDTs or <Term t="ot">operational transforms</Term>.
 
 ## 3. Leaderless (Dynamo-style)
 
-No leader at all. The client (or a coordinator node) sends each write to **several replicas at once**, and reads from several at once. Cassandra, DynamoDB (internally), Riak and ScyllaDB work like this.
+No leader at all. The name comes from Amazon's Dynamo paper, which made the design famous. The client (or a <Term t="coordinator">coordinator node</Term>) sends each write to **several replicas at once**, and reads from several at once. Cassandra, DynamoDB (internally), Riak and ScyllaDB work like this.
 
 Three numbers control it:
 
@@ -126,7 +129,9 @@ Three numbers control it:
 - **W** = how many must confirm a **write** before it's "OK".
 - **R** = how many must answer a **read**. The reader takes the newest version among the answers.
 
-The key rule: **if R + W > N, every read overlaps with the last successful write in at least one replica**, so it sees the latest value. With N = 3, the classic choice is **W = 2, R = 2**.
+The key rule: **if R + W > N, every read overlaps with the last successful write in at least one replica**, so it sees the latest value. With N = 3, the classic choice is **W = 2, R = 2**: a majority, called a <Term t="quorum">quorum</Term>.
+
+Why it works: with 3 replicas, a write lands on at least 2 and a read asks at least 2. Two groups of 2 picked from 3 must share at least one replica, and that replica has the latest write.
 
 Try it. Start with N = 5, W = 2, R = 2 (so R + W = 4, not > 5), write once, then read several times. Then kill replicas and see when writes or reads start failing.
 
@@ -139,7 +144,7 @@ What to notice:
 - **W = N** makes writes fail as soon as **one** replica is down. **R = 1, W = 1** is fast and always available, but often stale. The numbers are a dial between **consistency, availability and latency**.
 - **"Sync replicas"** stands in for the background processes that fix stale copies:
   - **Read repair:** when a read sees an old version on some replica, it writes the newest one back to it.
-  - **Anti-entropy:** a background job compares replicas (using Merkle trees) and copies missing data.
+  - **Anti-entropy:** a background job compares replicas (using <Term t="merkle-tree">Merkle trees</Term>) and copies missing data.
   - **Hinted handoff:** if a replica is down during a write, another node keeps the write as a "hint" and hands it over when the replica returns.
 
 ### Tunable per request
@@ -151,7 +156,7 @@ Cassandra lets you choose per query: `ONE`, `QUORUM`, `ALL`, and `LOCAL_QUORUM` 
 | | Leader-follower | Multi-leader | Leaderless |
 |---|---|---|---|
 | Writes go to | One leader | Any leader (one per region) | Any W replicas |
-| Write conflicts | None (one writer) | **Yes**, must resolve | Yes (concurrent writes; usually LWW or version vectors) |
+| Write conflicts | None (one writer) | **Yes**, must resolve | Yes (concurrent writes; usually LWW or <Term t="version-vector">version vectors</Term>) |
 | Failover | Needs promotion | Other leaders keep going | **None needed** |
 | Consistency | Strong on the leader; lag on followers | Eventual | Tunable via R/W |
 | Use for | **Most systems.** Relational DBs | Multi-region writes, offline/collaborative apps | Very high availability and write volume (Cassandra, DynamoDB) |
@@ -173,7 +178,7 @@ Cassandra lets you choose per query: `ONE`, `QUORUM`, `ALL`, and `LOCAL_QUORUM` 
 
 :::caution[Watch out]
 - **Adding read replicas without mentioning lag.** Interviewers will ask "what if the user reads right after writing?"
-- **Thinking replication is a backup.** A bad `DELETE` replicates to every replica in milliseconds. You still need backups and point-in-time recovery.
+- **Thinking replication is a backup.** A bad `DELETE` replicates to every replica in milliseconds. You still need <Term t="backup">backups and point-in-time recovery</Term>.
 - **Ignoring split brain** when describing failover.
 - **Using last-write-wins** for data where losing a write matters (bank balances, inventory).
 - **Getting the quorum rule backwards.** It's R + W **>** N, not ≥.

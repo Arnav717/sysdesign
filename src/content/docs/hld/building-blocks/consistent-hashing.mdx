@@ -15,14 +15,15 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 When data or traffic is too big for one machine, you split it across many. Each key (a user ID, a cache key, a file name) must go to exactly one server, and every client must agree **which** one, without asking a central directory every time.
 
-**Consistent hashing** is a way to do that so that when servers are **added or removed**, only a **small fraction** of keys have to move. It's used in distributed caches, databases like Cassandra and DynamoDB, load balancers and CDNs.
+**<Term t="consistent-hashing">Consistent hashing</Term>** is a way to do that so that when servers are **added or removed**, only a **small fraction** of keys have to move. It's used in distributed caches, databases like <Term t="cassandra">Cassandra</Term> and <Term t="dynamodb">DynamoDB</Term>, <Term t="load-balancer">load balancers</Term> and <Term t="cdn">CDNs</Term>.
 
 ## The simple way, and why it breaks
 
-The obvious approach: hash the key to a number, then take the remainder by the number of servers.
+The obvious approach: run the key through a <Term t="hash-function">hash function</Term> to get a number, then take the remainder (`%`, modulo) after dividing by the number of servers. The remainder is always between 0 and N−1, so it picks a server.
 
 ```text
 server = hash(key) % N
@@ -47,7 +48,7 @@ Now one server is added (N goes from 4 to 5). Look what happens:
 
 Why that's a disaster:
 
-- In a **cache**, a moved key is a **miss**. Adding one server to help with load turns almost every request into a miss, and the database gets hit by everything at once. Adding capacity causes an outage.
+- In a **<Term t="cache">cache</Term>**, a moved key is a **<Term t="cache-hit">miss</Term>**: the new server doesn't have it. Adding one server to help with load turns almost every request into a miss, and the database gets hit by everything at once. Adding capacity causes an outage.
 - In a **database**, a moved key means **copying data** between machines. Moving 80% of the data to add one server is absurdly expensive.
 - And when a server **crashes**, N changes too, so the same reshuffle happens at the worst moment.
 
@@ -55,7 +56,7 @@ We want: **adding or removing one server moves only about 1/N of the keys**, jus
 
 ## The idea: put everything on a ring
 
-1. Imagine the output range of the hash function (say 0 to 2³²−1) bent into a **circle**, so the largest value wraps around to 0.
+1. Imagine the output range of the hash function (say 0 to 2³²−1, about 4 billion) bent into a **circle**, so the largest value wraps around to 0, like the numbers on a clock face.
 2. **Hash each server** (by its name or IP) to a position on the ring.
 3. **Hash each key** to a position on the same ring.
 4. A key belongs to the **first server you hit going clockwise** from the key.
@@ -80,11 +81,11 @@ So on average, adding or removing one server out of N moves about **1/N of the k
 
 With just one point per server, the positions are random, so the gaps between servers are uneven. One server might own 40% of the ring and another 5%. You can see it in the demo's load bars with **1 virtual node**.
 
-There's a second issue: when a server dies, **all** of its keys go to **one** neighbour, which can double that neighbour's load and maybe knock it over too. That's a cascade failure.
+There's a second issue: when a server dies, **all** of its keys go to **one** neighbour, which can double that neighbour's load and maybe knock it over too. That's a cascade failure: one failure causing the next, like dominoes.
 
 ## Fix: virtual nodes
 
-Give each physical server **many points** on the ring, for example 100–200, by hashing `"S1#0"`, `"S1#1"`, `"S1#2"`… Each point is a **virtual node** (vnode). A key still goes to the first point clockwise, and that point says which real server owns it.
+Give each physical server **many points** on the ring, for example 100–200, by hashing `"S1#0"`, `"S1#1"`, `"S1#2"`… Each point is a **virtual node** (vnode): not a real machine, just one of a real machine's many spots on the ring. A key still goes to the first point clockwise, and that point says which real server owns it.
 
 Switch the demo to **16** virtual nodes and look at the load bars:
 
@@ -96,7 +97,7 @@ The cost: a bigger lookup table (servers × vnodes entries), which is still tiny
 
 ## How lookup works in code
 
-Store all vnode positions in a **sorted array**. To find a key's owner, hash the key and **binary search** for the first position that's greater than or equal to it. If you run off the end, wrap to index 0. That's O(log V) per lookup, where V is the number of vnodes.
+Store all vnode positions in a **sorted array**. To find a key's owner, hash the key and <Term t="binary-search">**binary search**</Term> for the first position that's greater than or equal to it. If you run off the end, wrap to index 0. That's O(log V) per lookup (<Term t="big-o">big-O</Term>: it grows very slowly as V grows), where V is the number of vnodes.
 
 <Tabs syncKey="lang">
 <TabItem label="Python">
@@ -200,9 +201,9 @@ Note that the hash must be **the same on every machine**. Don't use a language's
 
 ## Replication on the ring
 
-Databases like **Cassandra** and **DynamoDB** also use the ring to decide where **copies** go. With a replication factor of 3, a key is stored on the first server clockwise **and the next 2 distinct physical servers** after it. That list is called the key's **preference list**.
+Databases like **Cassandra** and **DynamoDB** also use the ring to decide where **copies** go. With a <Term t="replication">replication</Term> factor of 3 (3 copies of everything), a key is stored on the first server clockwise **and the next 2 distinct physical servers** after it. That list is called the key's **preference list**.
 
-With vnodes, you skip positions that belong to a server already in the list, so the 3 copies always land on 3 different machines (and ideally in 3 different racks or zones).
+With vnodes, you skip positions that belong to a server already in the list, so the 3 copies always land on 3 different machines (and ideally in 3 different racks or <Term t="availability-zone">zones</Term>, so one power failure can't take out all copies).
 
 When a server dies, its keys are still on 2 other servers, so reads keep working while the ring heals.
 
@@ -212,9 +213,9 @@ When a server dies, its keys are still on 2 other servers, so reads keep working
 |---|---|
 | **Amazon Dynamo / DynamoDB** | Partitions and replicates data on a ring with virtual nodes (the 2007 Dynamo paper made the technique famous) |
 | **Apache Cassandra** | Token ring; each node owns token ranges (vnodes) |
-| **Memcached clients** | "Ketama" hashing in client libraries picks which cache server holds a key |
+| **<Term t="memcached">Memcached</Term> clients** | "Ketama" hashing in client libraries picks which cache server holds a key |
 | **Discord, many chat systems** | Route all messages for a channel/guild to the same server |
-| **Load balancers** | Send the same client or session to the same backend ("sticky" routing) with minimal disruption when backends change |
+| **Load balancers** | Send the same client or session to the same backend (<Term t="sticky">"sticky" routing</Term>) with minimal disruption when backends change |
 | **CDNs** | Pick which cache server in a location stores a given URL |
 
 ## Alternatives worth knowing
@@ -240,7 +241,7 @@ Likely follow-ups:
 - **"How do you find a key's server quickly?"** Sorted array/tree of positions + binary search, O(log V).
 - **"How do you handle a hot key?"** Consistent hashing spreads *keys*, not *traffic*. A single hot key still lands on one server. Fix it with a local cache or by replicating that key (see [Caching → Hot key](/hld/building-blocks/cache-eviction-and-invalidation/#hot-key)).
 - **"What about bigger machines?"** More vnodes for bigger machines.
-- **"Who knows the ring layout?"** Either clients get it from a config service (like ZooKeeper / etcd), or nodes share it with each other by **gossip** (Cassandra).
+- **"Who knows the ring layout?"** Either clients get it from a config service (like <Term t="etcd-zk">ZooKeeper / etcd</Term>), or nodes share it with each other by **<Term t="gossip">gossip</Term>** (Cassandra).
 
 <FollowUps
 	items={[

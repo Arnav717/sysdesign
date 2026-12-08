@@ -640,6 +640,279 @@ export const GLOSSARY = {
 		def: 'An HTTP header that tells browsers and CDNs whether and how long they may cache a response, e.g. max-age=60 means "fresh for 60 seconds".',
 	},
 
+	// ── Databases and scaling data ───────────────────────────────────────
+	'primary-key': {
+		term: 'Primary key',
+		def: 'The column that uniquely identifies each row in a table, usually an ID. No two rows can share it.',
+	},
+	'foreign-key': {
+		term: 'Foreign key',
+		def: 'A column that holds another table\'s primary key, linking the two, e.g. orders.user_id points at users.id. The database can refuse links to rows that don\'t exist.',
+	},
+	join: {
+		term: 'Join',
+		def: 'A SQL query that combines rows from two tables using a shared column, e.g. each order together with its user\'s name.',
+	},
+	aggregate: {
+		term: 'Aggregate',
+		def: 'A query that sums up many rows into one answer: COUNT, SUM, AVG, MAX. "Total sales per day" is an aggregate.',
+	},
+	constraint: {
+		term: 'Constraint',
+		def: 'A rule the database enforces on every write, e.g. "email must be unique" or "balance can\'t be negative". Bad writes are rejected.',
+	},
+	'leader-follower': {
+		term: 'Primary / leader',
+		def: 'In a replicated database, the one copy that accepts writes. The others (replicas, followers, secondaries) copy its changes and serve reads.',
+		link: '/hld/building-blocks/replication/',
+	},
+	dynamodb: {
+		term: 'DynamoDB',
+		def: 'Amazon\'s fully managed key-value / document database. Scales to huge traffic with steady single-digit-millisecond lookups by key.',
+	},
+	mongodb: {
+		term: 'MongoDB',
+		def: 'The most popular document database: stores JSON-like documents with nested fields, no fixed table schema.',
+	},
+	'nosql-misc': {
+		term: 'Other NoSQL stores',
+		def: 'Riak (key-value), Couchbase and Firestore (document), HBase, Bigtable and ScyllaDB (wide-column): each is a well-known example of its family. You don\'t need to know them individually.',
+	},
+	'graph-db': {
+		term: 'Neo4j / Neptune',
+		def: 'Graph databases: they store nodes (people, accounts) and edges (follows, paid) and are fast at following chains of relationships.',
+	},
+	elasticsearch: {
+		term: 'Elasticsearch / OpenSearch',
+		def: 'Search engines that index text so you can search it by words, with typo tolerance and relevance ranking. OpenSearch is the open-source fork of Elasticsearch.',
+		link: '/hld/building-blocks/search/',
+	},
+	'time-series': {
+		term: 'Time-series database',
+		def: 'A database built for measurements stamped with a time (CPU every 10 s, sensor readings). Examples: InfluxDB, TimescaleDB, Prometheus.',
+	},
+	'vector-db': {
+		term: 'Vector database / embeddings',
+		def: 'An embedding is a list of numbers that captures the meaning of a text or image. A vector database stores them and finds the most similar ones fast, used for AI search.',
+	},
+	iot: {
+		term: 'IoT',
+		def: 'Internet of Things: devices like sensors, smart meters and trackers that send small readings to a server, often every few seconds.',
+	},
+	'partition-key': {
+		term: 'Partition key',
+		def: 'The field that decides which machine (shard) a row lives on. All rows with the same partition key are stored together.',
+		link: '/hld/building-blocks/sharding/#the-partition-key',
+	},
+	'clustering-key': {
+		term: 'Clustering / sort key',
+		def: 'Within one partition, the field rows are kept sorted by, e.g. message time. Makes "latest 50 messages in this chat" one fast read.',
+		link: '/hld/building-blocks/sharding/#compound-keys',
+	},
+	'full-scan': {
+		term: 'Full table scan',
+		def: 'The database reads every row to find matches because there is no usable index. Fine for 1,000 rows, very slow for 100 million.',
+	},
+	'b-tree': {
+		term: 'B-tree',
+		def: 'A wide, shallow, sorted tree structure most databases use for indexes. Finding any key in a billion rows takes only 3–4 steps.',
+		link: '/hld/building-blocks/databases/#b-tree-indexes-the-default',
+	},
+	page: {
+		term: 'Page',
+		def: 'The fixed-size block (often 8 KB) a database reads from and writes to disk at a time. Reading one row means reading its whole page.',
+	},
+	'range-query': {
+		term: 'Range query',
+		def: 'A query for all values between two bounds, e.g. orders from 1 to 31 January. Easy when data is sorted by that field.',
+	},
+	'random-io': {
+		term: 'Random vs sequential I/O',
+		def: 'Sequential: reading or writing data in one continuous run. Random: jumping around the disk. Sequential is much faster, especially on spinning disks.',
+	},
+	'lsm-tree': {
+		term: 'LSM tree',
+		def: 'Log-structured merge tree: writes go to memory, then are flushed to disk as new sorted files, never edited in place. Very fast writes; files are merged later.',
+		link: '/hld/building-blocks/databases/#lsm-trees-write-optimised',
+	},
+	compaction: {
+		term: 'Compaction',
+		def: 'A background job in LSM databases that merges many small sorted files into fewer big ones and throws away old or deleted values.',
+	},
+	rocksdb: {
+		term: 'RocksDB / LevelDB',
+		def: 'Embeddable storage engines (libraries, not servers) built on LSM trees. Many databases use RocksDB underneath.',
+	},
+	selectivity: {
+		term: 'Selectivity',
+		def: 'How well a column narrows down rows. An email (unique) is highly selective; a status with 3 values isn\'t, so an index on it barely helps.',
+	},
+	transaction: {
+		term: 'Transaction',
+		def: 'A group of database operations that succeed or fail together. Either every step happens, or none does.',
+		link: '/hld/building-blocks/databases/#transactions-and-acid',
+	},
+	acid: {
+		term: 'ACID',
+		def: 'The four guarantees of a database transaction: Atomic (all or nothing), Consistent (rules hold), Isolated (no half-done work visible), Durable (saved means saved).',
+		link: '/hld/building-blocks/databases/#transactions-and-acid',
+	},
+	wal: {
+		term: 'Write-ahead log (WAL)',
+		def: 'Before changing data, the database writes the change to an append-only log on disk. After a crash, it replays the log, so committed changes are never lost.',
+	},
+	'concurrent': {
+		term: 'Concurrent',
+		def: 'Happening at the same time, overlapping. Two users clicking "book" on the same seat within the same millisecond are concurrent requests.',
+	},
+	lock: {
+		term: 'Lock',
+		def: 'A marker saying "I\'m using this, wait your turn". While one transaction holds a lock on a row, others that want it must wait.',
+	},
+	deadlock: {
+		term: 'Deadlock',
+		def: 'Two transactions each hold a lock the other needs, so both wait forever. Databases detect this and abort one of them.',
+	},
+	'replication-log': {
+		term: 'Replication log',
+		def: 'The ordered list of changes a leader sends to its followers. Each follower applies the changes in the same order to stay in sync.',
+	},
+	'replication-lag': {
+		term: 'Replication lag',
+		def: 'How far behind a follower is: the delay between a write on the leader and that write showing up on the follower. Usually milliseconds, sometimes seconds.',
+		link: '/hld/building-blocks/replication/#replication-lag-and-what-users-notice',
+	},
+	heartbeat: {
+		term: 'Heartbeat',
+		def: 'A tiny "I\'m alive" message a node sends every second or so. If heartbeats stop, others assume it has died.',
+	},
+	'split-brain': {
+		term: 'Split brain',
+		def: 'Two nodes both believe they are the leader and both accept writes, so the data diverges. Usually caused by a network problem, not a real crash.',
+	},
+	fencing: {
+		term: 'Fencing',
+		def: 'Making sure an old leader can no longer write once a new one exists, e.g. by rejecting writes that carry an outdated leader number.',
+		link: '/hld/distributed-systems/consensus-and-leaders/',
+	},
+	'etcd-zk': {
+		term: 'etcd / ZooKeeper',
+		def: 'Small, very reliable stores used to coordinate other systems: who is leader, which config is current, who holds a lock. They use consensus to never disagree.',
+		link: '/hld/distributed-systems/consensus-and-leaders/',
+	},
+	'managed-db': {
+		term: 'Managed database (RDS, Aurora, Cloud SQL)',
+		def: 'A database run for you by a cloud provider: they handle backups, replicas, failover and patches. RDS and Aurora are AWS; Cloud SQL is Google Cloud.',
+	},
+	standby: {
+		term: 'Standby',
+		def: 'A replica kept up to date and ready to take over as leader if the current leader fails. It usually doesn\'t serve traffic itself.',
+	},
+	'clock-drift': {
+		term: 'Clock drift',
+		def: 'Every machine\'s clock runs slightly fast or slow, so two servers can disagree about the current time by milliseconds or more.',
+		link: '/hld/distributed-systems/time-and-ordering/',
+	},
+	crdt: {
+		term: 'CRDT',
+		def: 'Conflict-free replicated data type: a data structure designed so copies edited separately can always be merged automatically, with the same result everywhere.',
+	},
+	ot: {
+		term: 'Operational transform',
+		def: 'The technique behind Google Docs: each edit is an operation (insert "a" at 5), and concurrent operations are adjusted against each other so everyone ends with the same text.',
+	},
+	'offline-first': {
+		term: 'Offline-first app',
+		def: 'An app that keeps working without internet, saving changes on the device, and syncs with the server when it reconnects.',
+	},
+	coordinator: {
+		term: 'Coordinator node',
+		def: 'In a leaderless database, whichever node receives a request; it forwards the request to the right replicas and collects their answers.',
+	},
+	quorum: {
+		term: 'Quorum',
+		def: 'The minimum number of replicas that must agree for an operation to count. A majority quorum of 3 is 2.',
+		link: '/hld/building-blocks/replication/#3-leaderless-dynamo-style',
+	},
+	'merkle-tree': {
+		term: 'Merkle tree',
+		def: 'A tree of hashes where each parent is the hash of its children. Two replicas compare top hashes first and only dig into parts that differ, so finding differences is cheap.',
+	},
+	'version-vector': {
+		term: 'Version vector',
+		def: 'A small list of counters, one per replica, attached to a value. Comparing two vectors tells you if one update came after the other or if they happened concurrently.',
+		link: '/hld/distributed-systems/time-and-ordering/',
+	},
+	backup: {
+		term: 'Backup / point-in-time recovery',
+		def: 'A saved copy of the data from the past. Point-in-time recovery lets you restore the database to any moment, e.g. one minute before a bad DELETE.',
+	},
+	scatter: {
+		term: 'Scatter-gather',
+		def: 'Sending one query to every shard, then merging all their answers. It works, but it\'s slow and gets slower as you add shards.',
+	},
+	'secondary-index': {
+		term: 'Secondary index',
+		def: 'An index on a field other than the main key, e.g. orders looked up by seller when they are stored by user.',
+	},
+	warehouse: {
+		term: 'Data warehouse',
+		def: 'A separate database built for big analytical queries over all your data (BigQuery, Snowflake, Redshift), kept away from the live app databases.',
+	},
+	'two-pc': {
+		term: '2PC / saga',
+		def: 'Ways to make one change across several databases or services. 2PC (two-phase commit) locks all of them and commits together; a saga runs steps one by one and undoes earlier ones if a later one fails.',
+		link: '/hld/distributed-systems/distributed-transactions/',
+	},
+	snowflake: {
+		term: 'Snowflake ID / UUID',
+		def: 'Ways to make unique IDs without a central counter. A Snowflake ID packs a timestamp, a machine number and a sequence into 64 bits; a UUID is a 128-bit random-looking ID.',
+		link: '/hld/building-blocks/unique-ids/',
+	},
+	'auto-increment': {
+		term: 'Auto-increment',
+		def: 'A database column that gives each new row the next number automatically: 1, 2, 3… Simple on one machine, but separate shards would hand out the same numbers.',
+	},
+	'multi-tenant': {
+		term: 'Multi-tenant SaaS',
+		def: 'Software sold as a service where many customer companies ("tenants") share the same system, each seeing only their own data.',
+	},
+	geohash: {
+		term: 'Geohash',
+		def: 'A short string that names a rectangle on the map, like "tdr1w". Nearby places share a prefix, so "everything near me" becomes a prefix lookup.',
+		link: '/hld/building-blocks/geospatial/',
+	},
+	'hash-function': {
+		term: 'Hash function',
+		def: 'A function that turns any input (a string, an ID) into a fixed-size number that looks random. The same input always gives the same number.',
+	},
+	'binary-search': {
+		term: 'Binary search',
+		def: 'Finding an item in a sorted list by repeatedly checking the middle and discarding half. A million items take only about 20 steps: O(log n).',
+	},
+	linearizable: {
+		term: 'Linearizable',
+		def: 'The strongest consistency: the system behaves as if there is exactly one copy of the data and every operation happens at a single instant.',
+		link: '/hld/building-blocks/consistency-and-cap/',
+	},
+	'network-partition': {
+		term: 'Network partition',
+		def: 'The network splits so groups of machines can\'t reach each other, though each machine is still running. Each side thinks the other is down.',
+		link: '/hld/distributed-systems/failures-and-partitions/',
+	},
+	spanner: {
+		term: 'Spanner',
+		def: 'Google\'s globally distributed SQL database. It gives strong consistency across continents, using very precise clocks, at the cost of some write latency.',
+	},
+	gossip: {
+		term: 'Gossip',
+		def: 'Nodes pass information to a few random others, who pass it on, like a rumour. Eventually everyone knows, with no central coordinator.',
+	},
+	secondaries: {
+		term: 'Secondaries',
+		def: 'MongoDB\'s name for followers: replicas that copy the primary and can serve (possibly slightly stale) reads.',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

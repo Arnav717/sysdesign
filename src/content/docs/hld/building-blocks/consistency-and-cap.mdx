@@ -14,8 +14,11 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 Once data lives on more than one machine ([replication](/hld/building-blocks/replication/), [sharding](/hld/building-blocks/sharding/)), a simple question gets hard: **if I write something and then you read it, do you see my write?**
+
+Why is that hard? Because a write lands on one machine first and takes time to reach the others. A reader who asks a different machine in the meantime sees the old value.
 
 The answer is a **consistency model**: the promise a system makes about what readers can see. Interviewers care because the right promise depends on the feature. A bank balance and a like count need very different ones.
 
@@ -23,24 +26,24 @@ The answer is a **consistency model**: the promise a system makes about what rea
 
 | Model | The promise | Feels like | Example use |
 |---|---|---|---|
-| **Strong (linearizable)** | Once a write is confirmed, **every** later read, by anyone, sees it. The system behaves like one single copy | One machine | Bank balances, inventory, seat booking, leader election, unique usernames |
+| **Strong (<Term t="linearizable">linearizable</Term>)** | Once a write is confirmed, **every** later read, by anyone, sees it. The system behaves like one single copy | One machine | Bank balances, inventory, seat booking, leader election, unique usernames |
 | **Sequential** | Everyone sees writes in the **same order**, but possibly a bit late | A slightly delayed single copy | Replicated logs |
 | **Causal** | If write B was caused by write A (a reply to a comment), everyone sees A before B. Unrelated writes may appear in any order | Conversations make sense | Comments, chat threads, social feeds |
 | **Read-your-writes** | **You** always see your own writes; others may see them later | "My save worked" | Profile edits, settings, posting |
 | **Monotonic reads** | Once you've seen a value, you never see an older one | Time doesn't go backwards | Any refreshing page |
-| **Eventual** | If writes stop, all copies **eventually** agree. No promise about when or what you see meanwhile | Gossip spreading | Like counts, view counts, DNS, recommendations |
+| **<Term t="eventual-consistency">Eventual</Term>** | If writes stop, all copies **eventually** agree. No promise about when or what you see meanwhile | <Term t="gossip">Gossip</Term> spreading | Like counts, view counts, DNS, recommendations |
 
 The middle ones (causal, read-your-writes, monotonic) are often called **session guarantees**. They're cheap to add on top of eventual consistency and fix most of the weirdness users actually notice.
 
-Stronger models cost **latency** (replicas must coordinate before answering) and **availability** (if they can't coordinate, they can't answer).
+Stronger models cost **<Term t="latency">latency</Term>** (replicas must coordinate before answering) and **<Term t="availability">availability</Term>** (if they can't coordinate, they can't answer).
 
 ## The CAP theorem
 
-CAP says a distributed data store can't fully have all three of these at once:
+CAP is a famous result (from 2000) about databases spread over several machines. It says a distributed data store can't fully have all three of these at once:
 
 - **C**onsistency: every read sees the latest write (here it means linearizability, the strongest model).
 - **A**vailability: every request to a working node gets a (non-error) response.
-- **P**artition tolerance: the system keeps working when the **network between nodes breaks**.
+- **P**artition tolerance: the system keeps working when the **network between nodes breaks**. That break is called a <Term t="network-partition">network partition</Term>: every machine is still running, but some can't reach others.
 
 The popular version, "pick two of three", is misleading. Networks **do** break (a cut cable, a misconfigured switch, a cloud zone losing connectivity), so **P is not optional**. The real statement is:
 
@@ -78,8 +81,8 @@ Step through it:
 	]}
 />
 
-- **CP systems** (prefer consistency): refuse or delay some requests during a partition. Examples: etcd, ZooKeeper, Spanner, HBase, a single-leader SQL database (writes stop until failover), MongoDB with majority writes.
-- **AP systems** (prefer availability): keep answering, possibly with stale data, and reconcile later. Examples: Cassandra, DynamoDB (default reads), Riak, DNS, CouchDB.
+- **CP systems** (prefer consistency): refuse or delay some requests during a partition. Examples: <Term t="etcd-zk">etcd, ZooKeeper</Term>, <Term t="spanner">Spanner</Term>, HBase, a single-leader SQL database (writes stop until failover), MongoDB with majority writes.
+- **AP systems** (prefer availability): keep answering, possibly with <Term t="stale">stale</Term> data, and reconcile later. Examples: <Term t="cassandra">Cassandra</Term>, <Term t="dynamodb">DynamoDB</Term> (default reads), Riak, DNS, CouchDB.
 
 Many databases are **tunable**, so it's more useful to say which behaviour you configure for each feature than to label the product.
 
@@ -95,7 +98,7 @@ Even with a healthy network, strong consistency means waiting for replicas to ag
 |---|---|---|---|
 | Cassandra, DynamoDB (default) | Availability | Low latency | **PA/EL** |
 | Spanner, etcd, ZooKeeper | Consistency | Consistency (pays latency) | **PC/EC** |
-| MongoDB (typical config) | Consistency | Latency (reads can hit secondaries) | PC/EL |
+| <Term t="mongodb">MongoDB</Term> (typical config) | Consistency | Latency (reads can hit <Term t="secondaries">secondaries</Term>) | PC/EL |
 
 ## Choosing per feature
 
@@ -111,7 +114,7 @@ Systems aren't "consistent" or "eventually consistent" as a whole. **Each featur
 | Like / view counts | **Eventual** | Off by a few for a few seconds is fine |
 | Search index, recommendations | **Eventual** | Minutes of lag is fine |
 
-A common real pattern: the **write path** for the critical part is strongly consistent (one leader, a transaction), and everything **derived** from it (caches, search, feeds, analytics) is eventually consistent and updated through events.
+A common real pattern: the **write path** for the critical part is strongly consistent (one leader, a <Term t="transaction">transaction</Term>), and everything **derived** from it (caches, search, feeds, analytics) is eventually consistent and updated through events.
 
 <Soundbite>
 "Not everything needs the same guarantee. Seat booking must be strongly consistent, so it's a transaction on a single leader, and during a partition we'd rather reject a booking than double-sell. The seat map users browse is served from a cache and can be a few seconds stale, which is fine because we re-check availability at booking time."
@@ -131,7 +134,7 @@ A common real pattern: the **write path** for the critical part is strongly cons
 :::caution[Watch out]
 - **"CAP: I pick CA."** Partitions happen, so you can't opt out of P. The real choice is C vs A **during** a partition.
 - **Labelling a whole system** CP or AP. Say what each feature needs.
-- **Using "consistency" loosely.** CAP's C (linearizability) is not ACID's C (rules and constraints hold).
+- **Using "consistency" loosely.** CAP's C (linearizability) is not <Term t="acid">ACID</Term>'s C (rules and constraints hold).
 - **Forgetting latency.** Strong consistency costs time even when the network is fine (PACELC).
 - **Promising strong consistency across regions** without mentioning the cost: every write waits for cross-region round trips.
 :::

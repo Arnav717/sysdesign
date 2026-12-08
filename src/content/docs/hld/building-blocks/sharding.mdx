@@ -14,8 +14,9 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-[Replication](/hld/building-blocks/replication/) copies **the same data** to several machines. That helps reads and availability, but every replica still holds **everything**, and in leader-follower setups every write still goes to **one** leader.
+[Replication](/hld/building-blocks/replication/) copies **the same data** to several machines. That helps reads and availability, but every replica still holds **everything**, and in leader-follower setups every write still goes to **one** <Term t="leader-follower">leader</Term>.
 
 When the data is too big for one machine, or there are too many writes for one leader, you split the data itself. Each machine holds a **slice**. Each slice is a **shard** (also called a **partition**).
 
@@ -28,14 +29,14 @@ In practice you do **both**: shard to split the data, then replicate each shard 
 Sharding adds real complexity, so first check the numbers (see [estimation](/hld/foundations/estimation/)):
 
 - A single well-sized Postgres or MySQL machine comfortably handles **a few TB** and **~10k+ writes/s**.
-- Read-heavy load is usually solved by **[caching](/hld/building-blocks/caching/)** and **read replicas** first.
-- Shard when estimates show **storage beyond one machine** (tens of TB+), **write throughput beyond one leader**, or when you're already using a database that shards by design (Cassandra, DynamoDB, MongoDB).
+- Read-heavy load is usually solved by **[caching](/hld/building-blocks/caching/)** and **<Term t="replica">read replicas</Term>** first.
+- Shard when estimates show **storage beyond one machine** (tens of TB+), **write <Term t="throughput">throughput</Term> beyond one leader**, or when you're already using a database that shards by design (<Term t="cassandra">Cassandra</Term>, <Term t="dynamodb">DynamoDB</Term>, <Term t="mongodb">MongoDB</Term>).
 
 Saying "we don't need to shard yet, here's why, and here's how we would" is a strong interview answer.
 
 ## The partition key
 
-Every sharded design starts with one decision: **which field decides where a row lives?** That field is the **partition key** (or shard key).
+Every sharded design starts with one decision: **which field decides where a row lives?** That field is the **<Term t="partition-key">partition key</Term>** (or shard key).
 
 A good partition key:
 
@@ -48,12 +49,20 @@ A good partition key:
 | Chat messages | `conversation_id` | "Load messages for this chat" hits one shard |
 | E-commerce orders | `user_id` | "My orders" hits one shard; users spread evenly |
 | URL shortener | `short_code` | Every lookup is by code |
-| Ride locations | Geo cell (e.g. geohash) | "Drivers near me" stays in one or a few cells |
-| Multi-tenant SaaS | `tenant_id` | Each customer's data stays together |
+| Ride locations | Geo cell (e.g. <Term t="geohash">geohash</Term>) | "Drivers near me" stays in one or a few cells |
+| <Term t="multi-tenant">Multi-tenant SaaS</Term> | `tenant_id` | Each customer's data stays together |
 
 Bad choices: `country` (India alone dwarfs most others), `created_date` (all of today's writes hit one shard), `status` (three values, three huge shards).
 
 ## Three ways to map keys to shards
+
+Once you have a key, you need a rule that turns it into a shard number:
+
+- **Range:** each shard owns a range of keys, like the library buildings (A–H, I–P, Q–Z).
+- **Hash:** run the key through a <Term t="hash-function">hash function</Term> (which turns it into a random-looking number) and use that number to pick a shard. Similar keys end up far apart, so load spreads evenly.
+- **Directory:** keep a lookup table that says which shard holds each key (or group of keys).
+
+Step through each:
 
 <FlowAnimation
 	client:visible
@@ -89,15 +98,15 @@ Bad choices: `country` (India alone dwarfs most others), `created_date` (all of 
 |---|---|---|---|
 | Even spread | Only if keys are evenly spread | **Yes** | You control it |
 | Range queries on the key | **Efficient** | Hit every shard | Depends |
-| Hot spot risk | High with sequential keys (time, auto-increment) | Low (except single hot keys) | Low |
+| <Term t="hot-spot">Hot spot</Term> risk | High with sequential keys (time, <Term t="auto-increment">auto-increment</Term>) | Low (except single hot keys) | Low |
 | Adding shards | Split a range | **Use [consistent hashing](/hld/building-blocks/consistent-hashing/)** or fixed slots to avoid moving everything | Update the table |
 | Used by | HBase, Bigtable, Spanner, MongoDB (ranged) | Cassandra, DynamoDB, Redis Cluster | Custom systems, Vitess-style setups |
 
-**Plain `hash % N` is a trap:** change N from 3 to 4 and almost every key moves. Real systems use **consistent hashing** or a large fixed number of **slots/virtual shards** (Redis Cluster has 16,384 slots; you move whole slots between machines).
+**Plain `hash % N` is a trap:** change N from 3 to 4 and almost every key moves. Real systems use **<Term t="consistent-hashing">consistent hashing</Term>** or a large fixed number of **slots/virtual shards** (Redis Cluster has 16,384 <Term t="hash-slots">slots</Term>; you move whole slots between machines).
 
 ### Compound keys
 
-Many stores let you combine a **partition key** with a **sort key** (Cassandra: partition key + clustering columns; DynamoDB: partition key + sort key). `(conversation_id, message_time)` puts each conversation on one shard **and** keeps its messages sorted by time, so "last 50 messages" is one fast read.
+Many stores let you combine a **partition key** with a **<Term t="clustering-key">sort key</Term>** (Cassandra: partition key + clustering columns; DynamoDB: partition key + sort key). `(conversation_id, message_time)` puts each conversation on one shard **and** keeps its messages sorted by time, so "last 50 messages" is one fast read.
 
 ## Hot spots
 
@@ -120,22 +129,22 @@ Fixes:
 
 ### Queries that don't use the partition key
 
-Orders are sharded by `user_id`. Now a seller asks "show all orders for **my** products". That query has no `user_id`, so it must ask **every shard** and merge the results: a **scatter-gather** query. It's slow and gets slower as shards grow.
+Orders are sharded by `user_id`. Now a seller asks "show all orders for **my** products". That query has no `user_id`, so it must ask **every shard** and merge the results: a **<Term t="scatter">scatter-gather</Term>** query. It's slow and gets slower as shards grow.
 
 Options:
 
-- **Global secondary index:** a separate table sharded by `seller_id` that points to orders. Kept up to date asynchronously (so slightly stale). DynamoDB calls these GSIs.
+- **Global <Term t="secondary-index">secondary index</Term>:** a separate table sharded by `seller_id` that points to orders. Kept up to date asynchronously (so slightly stale). DynamoDB calls these GSIs.
 - **Local secondary index:** each shard indexes its own rows by `seller_id`. Writes stay local, but reads still scatter.
-- **Duplicate the data** for the second access pattern (write each order twice, once per key), often via CDC or events.
-- Send analytics-style queries to a **separate warehouse** (BigQuery, Snowflake) instead of the live shards.
+- **Duplicate the data** for the second access pattern (write each order twice, once per key), often via <Term t="cdc">CDC</Term> or events.
+- Send analytics-style queries to a **separate <Term t="warehouse">warehouse</Term>** (BigQuery, Snowflake) instead of the live shards.
 
 ### Joins and transactions across shards
 
-If a user and their orders live on different shards, a join becomes app code, and a transaction across shards needs 2PC or a saga (see [distributed transactions](/hld/distributed-systems/distributed-transactions/)). The best fix is to **choose the partition key so related data lives together**: shard both `users` and `orders` by `user_id`.
+If a user and their orders live on different shards, a join becomes app code, and a <Term t="transaction">transaction</Term> across shards needs <Term t="two-pc">2PC or a saga</Term> (see [distributed transactions](/hld/distributed-systems/distributed-transactions/)). The best fix is to **choose the partition key so related data lives together**: shard both `users` and `orders` by `user_id`.
 
 ### Unique IDs
 
-Auto-increment doesn't work across shards (each would count 1, 2, 3…). Use globally unique IDs like **Snowflake IDs** or UUIDv7 (see [unique IDs](/hld/building-blocks/unique-ids/)).
+Auto-increment doesn't work across shards (each would count 1, 2, 3…). Use globally unique IDs like **<Term t="snowflake">Snowflake IDs</Term>** or UUIDv7 (see [unique IDs](/hld/building-blocks/unique-ids/)).
 
 ### Resharding
 
