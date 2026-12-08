@@ -1377,6 +1377,103 @@ export const GLOSSARY = {
 		def: 'Estimated time of arrival: how long until a driver or order arrives, based on road distance and traffic, not straight-line distance.',
 	},
 
+	// ── Low-level design ─────────────────────────────────────────────────
+	uml: {
+		term: 'UML',
+		def: 'Unified Modeling Language: a standard way of drawing classes as boxes and their relationships as different arrows. Interviews only need the basics.',
+		link: '/lld/foundations/oop/#relationships-between-classes',
+	},
+	coupling: {
+		term: 'Coupling',
+		def: 'How much one piece of code depends on the details of another. Tight coupling means changing one breaks the other; loose coupling lets you change them separately.',
+	},
+	interface: {
+		term: 'Interface',
+		def: 'A list of methods a class promises to have, with no code inside. Any class that "implements" it can be used wherever the interface is expected.',
+		link: '/lld/foundations/oop/#2-abstraction-show-what-hide-how',
+	},
+	enum: {
+		term: 'Enum',
+		def: 'A type with a fixed list of named values, like VehicleType { BIKE, CAR, TRUCK }. Safer than strings, because typos don\'t compile.',
+	},
+	'dependency-injection': {
+		term: 'Dependency injection',
+		def: 'Passing the objects a class needs into it (usually through the constructor) instead of the class creating them itself. Makes swapping and testing easy.',
+	},
+	solid: {
+		term: 'SOLID',
+		def: 'Five design principles for code that\'s easy to change: Single responsibility, Open/closed, Liskov substitution, Interface segregation, Dependency inversion.',
+	},
+	srp: {
+		term: 'Single Responsibility Principle',
+		def: 'A class should have one job, and so only one reason to change. The "S" in SOLID.',
+	},
+	ocp: {
+		term: 'Open/Closed Principle',
+		def: 'Code should be open for extension but closed for modification: add new behaviour by adding a class, not by editing working code. The "O" in SOLID.',
+	},
+	lsp: {
+		term: 'Liskov Substitution Principle',
+		def: 'A child class must work anywhere its parent is expected, without surprising the caller. The "L" in SOLID.',
+	},
+	'design-pattern': {
+		term: 'Design pattern',
+		def: 'A named, reusable solution to a common design problem, like Strategy (swap an algorithm) or Observer (notify listeners of changes).',
+	},
+	'strategy-pattern': {
+		term: 'Strategy pattern',
+		def: 'Put a changeable rule (pricing, sorting, routing) behind an interface, with one class per variant. The main code calls the interface and never changes when rules do.',
+	},
+	'factory-pattern': {
+		term: 'Factory pattern',
+		def: 'One method or class whose job is creating the right kind of object from some input, e.g. a Vehicle from a type string.',
+	},
+	'singleton-pattern': {
+		term: 'Singleton pattern',
+		def: 'A class that allows only one instance in the whole program. Convenient, but it acts like a global variable and makes testing harder.',
+	},
+	'observer-pattern': {
+		term: 'Observer pattern',
+		def: 'Objects subscribe to another object and are notified when it changes, like display boards updating when a parking spot is taken.',
+	},
+	'thread-safe': {
+		term: 'Thread-safe',
+		def: 'Code that works correctly even when many threads call it at the same time, usually thanks to locks or atomic operations.',
+	},
+	cas: {
+		term: 'Compare-and-set (CAS)',
+		def: 'An atomic operation: "if the value is still X, set it to Y", done in one step that no other thread can interrupt. A lock-free way to claim something.',
+	},
+	repository: {
+		term: 'Repository',
+		def: 'A class that hides how data is stored (in memory, a database…) behind simple methods like save() and findById(), so the storage can be swapped.',
+	},
+	'machine-coding': {
+		term: 'Machine coding round',
+		def: 'An LLD interview format, common in India, where you write complete, runnable code for a small system in 90–120 minutes.',
+	},
+	upi: {
+		term: 'UPI',
+		def: 'Unified Payments Interface: India\'s instant bank-to-bank payment system, used by apps like GPay, PhonePe and Paytm.',
+	},
+	exception: {
+		term: 'Exception',
+		def: 'An error object a method "throws" to say something went wrong; the caller can catch it and react, instead of checking for null or special values.',
+	},
+	'abstract-class': {
+		term: 'Abstract class',
+		def: 'A class you can\'t create objects of directly. It can hold shared code and declare "abstract" methods that each child class must fill in.',
+		link: '/lld/foundations/oop/#interface-vs-abstract-class',
+	},
+	whiteboard: {
+		term: 'Excalidraw / Miro',
+		def: 'Online whiteboards where you draw boxes and arrows together during a remote interview.',
+	},
+	'sde-levels': {
+		term: 'SDE-2 / SDE-3',
+		def: 'Common job levels for software engineers: SDE-1 is entry level (new grad), SDE-2 is mid-level, SDE-3 is senior. Names vary by company.',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

@@ -14,14 +14,15 @@ import ClassDiagram from '../../../../components/viz/ClassDiagram.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 In a Low-Level Design (LLD) interview, you get a small, real-world system ("Design a parking lot", "Design Splitwise", "Design an elevator") and turn it into **classes, relationships and code**. The interviewer wants to see whether your code would be **easy to read, test and change** if it were a real project.
 
-Like HLD, the best way through is a fixed plan. This lesson teaches it using a **parking lot** as the running example.
+Like HLD, the best way through is a fixed plan. You only need basic object-oriented programming; if classes, interfaces and inheritance feel shaky, read [OOP: the four pillars](/lld/foundations/oop/) first. Dotted words have a short explanation: hover or tap them. This lesson teaches it using a **parking lot** as the running example.
 
 ## Two formats you'll meet
 
-| | OOD discussion round | Machine coding round |
+| | OOD (object-oriented design) discussion round | <Term t="machine-coding">Machine coding round</Term> |
 |---|---|---|
 | **Length** | 45–60 min | 90–120 min (sometimes take-home) |
 | **Output** | Class diagram + key methods, some code | **Complete, running code** with a small demo |
@@ -77,7 +78,7 @@ A simple trick: **underline the nouns and verbs** in your requirements.
 
 Not every noun becomes a class. "Fee" is just a number returned by a pricing rule. Ask of each candidate: **does it have its own data and behaviour?** If yes, it's a class. If it's just a value, it's a field.
 
-Give each class **one job** (the Single Responsibility Principle):
+Give each class **one job** (the <Term t="srp">Single Responsibility Principle</Term>):
 
 | Class | Its one job |
 |---|---|
@@ -90,7 +91,7 @@ Give each class **one job** (the Single Responsibility Principle):
 
 ## Step 3: Class diagram
 
-Now show how they connect. You don't need perfect UML. Clear boxes and arrows are enough. Here's the parking lot:
+Now show how they connect. You don't need perfect <Term t="uml">UML</Term>. Clear boxes and arrows are enough. Here's the parking lot:
 
 <ClassDiagram
 	title="Parking lot: core classes"
@@ -117,18 +118,18 @@ Now show how they connect. You don't need perfect UML. Clear boxes and arrows ar
 
 How to read it: the **filled diamond** means "owns / is made of" (composition: a floor doesn't exist without its lot). The **dashed line with a hollow triangle** means "implements this interface". A **plain arrow** means "knows about / uses". The full set of arrows is covered in [OOP for LLD](/lld/foundations/oop/#relationships-between-classes).
 
-Notice **`PricingStrategy` is an interface**. Pricing rules change all the time (weekend rates, EV discounts). By hiding pricing behind an interface, `ParkingLot` never changes when the rules do. You just add a new class. That's the **Strategy pattern**, and it's the single most useful pattern in LLD interviews.
+Notice **`PricingStrategy` is an <Term t="interface">interface</Term>**. Pricing rules change all the time (weekend rates, EV discounts). By hiding pricing behind an interface, `ParkingLot` never changes when the rules do. You just add a new class. That's the **<Term t="strategy-pattern">Strategy pattern</Term>**, and it's the single most useful pattern in LLD interviews.
 
 ### Patterns: use them when they solve a problem
 
-Mention a pattern only when you can say **what problem it solves here**:
+A <Term t="design-pattern">design pattern</Term> is a named, well-known solution to a common design problem. Mention one only when you can say **what problem it solves here**:
 
 | Pattern | Where it fits in the parking lot | Problem it solves |
 |---|---|---|
 | **Strategy** | `PricingStrategy`, spot-finding strategy (nearest, by floor) | Rules change without editing `ParkingLot` |
-| **Factory** | Creating the right `Vehicle` or `Spot` from a type | One place to construct objects |
-| **Singleton** | One `ParkingLot` instance | Shared coordinator (but makes testing harder; prefer passing it in) |
-| **Observer** | Display boards update when a spot changes | Spots don't need to know who's watching |
+| **<Term t="factory-pattern">Factory</Term>** | Creating the right `Vehicle` or `Spot` from a type | One place to construct objects |
+| **<Term t="singleton-pattern">Singleton</Term>** | One `ParkingLot` instance | Shared coordinator (but makes testing harder; prefer passing it in) |
+| **<Term t="observer-pattern">Observer</Term>** | Display boards update when a spot changes | Spots don't need to know who's watching |
 
 ## Step 4: Code the core flows
 
@@ -332,8 +333,8 @@ class ParkingLot:
 
 Things the interviewer will notice (good ones):
 
-- **Enums** for fixed sets instead of strings, so `"cra"` typos can't happen.
-- **Pricing is injected** through the constructor. You can test `ParkingLot` with a fake pricing rule.
+- **<Term t="enum">Enums</Term>** for fixed sets instead of strings, so `"cra"` typos can't happen.
+- **Pricing is <Term t="dependency-injection">injected</Term>** through the constructor. You can test `ParkingLot` with a fake pricing rule.
 - **`unpark` handles a bad or reused ticket** instead of crashing.
 - **Lock around park/unpark**, explained below.
 
@@ -346,9 +347,9 @@ List edge cases out loud, then handle the important ones:
 - A **truck** must never get a small spot. `canFit` checks size.
 - **Two cars at two gates** both see spot `F1-07` as free at the same moment and both take it.
 
-That last one is the classic concurrency question. The simple fix is a **lock** around "find a spot + assign it", so the check and the assignment happen as one step (*atomically*). The code above locks the whole `park` method, which is correct and easy to explain.
+That last one is the classic concurrency question (two things happening at the same time, on different <Term t="thread">threads</Term>). The simple fix is a **<Term t="lock">lock</Term>** around "find a spot + assign it", so the check and the assignment happen as one step (*atomically*). The code above locks the whole `park` method, which is correct and easy to explain.
 
-If the interviewer pushes on performance ("one lock for the whole lot is slow"), offer finer locks: **one lock per floor**, or a **compare-and-set** on each spot (`if spot is free, set to taken` as one atomic operation), or a **queue of free spots per size** where taking from the queue is thread-safe.
+If the interviewer pushes on performance ("one lock for the whole lot is slow"), offer finer locks: **one lock per floor**, or a **<Term t="cas">compare-and-set</Term>** on each spot (`if spot is free, set to taken` as one atomic operation), or a **queue of free spots per size** where taking from the queue is <Term t="thread-safe">thread-safe</Term>.
 
 ## Step 6: Extensions
 
@@ -361,15 +362,15 @@ Good design shows up when requirements change. The interviewer will add somethin
 | Display board per floor | `DisplayBoard` observes spot changes (Observer) | Spots don't know about displays |
 | "Nearest to the gate" | A `SpotFindingStrategy` interface | Same trick as pricing |
 
-The ideal answer is "**add a class**", not "edit five classes". That's the **Open/Closed Principle**: open for extension, closed for modification.
+The ideal answer is "**add a class**", not "edit five classes". That's the **<Term t="ocp">Open/Closed Principle</Term>**: open for extension, closed for modification.
 
 ## Tips for machine coding rounds
 
 - **Get it running early.** A working simple version beats a beautiful half-version.
-- **Use in-memory storage** (maps and lists) unless told otherwise. Hide it behind a repository class so it could be swapped.
+- **Use in-memory storage** (maps and lists) unless told otherwise. Hide it behind a <Term t="repository">repository</Term> class so it could be swapped.
 - **Layer the code:** `models/` (plain data), `services/` (logic), `repositories/` (storage), plus a `Main`/driver that demos the flows.
 - **Name things well.** `findSpot()` beats `process()`.
-- **Handle errors with clear exceptions**, not `null` returns or print statements.
+- **Handle errors with clear <Term t="exception">exceptions</Term>**, not `null` returns or print statements.
 - **Leave 10 minutes** to run it, fix bugs, and walk the interviewer through it.
 
 ## Common mistakes

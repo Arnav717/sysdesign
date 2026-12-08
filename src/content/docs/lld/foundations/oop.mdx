@@ -14,6 +14,7 @@ import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 Every LLD interview is built on **object-oriented programming (OOP)**. Before patterns, before SOLID, you need these ideas to feel natural. This lesson covers them with small, real examples you'll see again in interview problems.
 
@@ -48,7 +49,7 @@ Example: a bank account. The balance must **never go below zero**. If any code a
 	]}
 />
 
-In UML, **`-` means private** (only this class can touch it) and **`+` means public** (anyone can call it).
+In <Term t="uml">UML</Term> (the standard way to draw classes), **`-` means private** (only this class can touch it) and **`+` means public** (anyone can call it).
 
 <Tabs syncKey="lang">
 <TabItem label="Java">
@@ -117,9 +118,9 @@ A private field with a public `setBalance()` that sets anything is barely better
 
 You drive a car with a steering wheel, pedals and a gear stick. You don't need to know how fuel injection works. The pedals are the abstraction.
 
-In code, abstraction usually means an **interface** (or abstract class): a list of *what* something can do, with no *how*.
+In code, abstraction usually means an **<Term t="interface">interface</Term>** (or <Term t="abstract-class">abstract class</Term>): a list of *what* something can do, with no *how*.
 
-Checkout code needs to charge the customer. It shouldn't care whether that's by card, UPI or wallet, since each works very differently inside. So we define what any payment method can do:
+Checkout code needs to charge the customer. It shouldn't care whether that's by card, <Term t="upi">UPI</Term> or wallet, since each works very differently inside. So we define what any payment method can do:
 
 <ClassDiagram
 	title="Abstraction: one interface, many implementations"
@@ -250,9 +251,9 @@ class Truck(Vehicle):
 
 Inheritance is powerful but easy to overuse. Interviewers watch for these problems:
 
-- **Tight coupling.** Children depend on the parent's internals. Change the parent and children can break in surprising ways (the "fragile base class" problem).
+- **Tight <Term t="coupling">coupling</Term>.** Children depend on the parent's internals. Change the parent and children can break in surprising ways (the "fragile base class" problem).
 - **Deep hierarchies** (`A extends B extends C extends D`) are hard to follow.
-- **Fake "is-a" relationships.** A `Square` *seems* to be a `Rectangle`, but if `Rectangle` has `setWidth()` and `setHeight()`, a square that changes both at once breaks code that expects a rectangle. That's a classic violation of the Liskov Substitution Principle, covered in the SOLID lesson.
+- **Fake "is-a" relationships.** A `Square` *seems* to be a `Rectangle`, but if `Rectangle` has `setWidth()` and `setHeight()`, a square that changes both at once breaks code that expects a rectangle. That's a classic violation of the <Term t="lsp">Liskov Substitution Principle</Term>, covered in the <Term t="solid">SOLID</Term> lesson.
 - **Reuse is the wrong reason.** "Both classes need a `log()` method" is not a reason for `Order extends Logger`. An order is not a logger.
 
 The usual advice is **"favour composition over inheritance"**: build objects by **having** other objects, rather than **being** them. More on that in the relationships section below.
@@ -377,7 +378,7 @@ Python uses **duck typing**: any object with a matching `pay()` method works. `P
 | **Example** | `area(int side)` and `area(int w, int h)` | `Vehicle v = new Truck(); v.toll();` runs Truck's `toll()` |
 | **In Python** | Not really (one function per name; use default args) | Yes, everywhere |
 
-When interviewers say "polymorphism", they almost always mean **runtime** polymorphism. It's what makes the Strategy pattern, plug-in designs, and "add a class instead of editing code" possible.
+When interviewers say "polymorphism", they almost always mean **runtime** polymorphism. It's what makes the <Term t="strategy-pattern">Strategy pattern</Term>, plug-in designs, and "add a class instead of editing code" possible.
 
 <Soundbite>
 "I'll make PaymentMethod an interface with a pay method, and have UPI, card and wallet implement it. Checkout depends only on the interface, so through polymorphism it works with any of them, and adding a new payment type is a new class with no changes to Checkout."
