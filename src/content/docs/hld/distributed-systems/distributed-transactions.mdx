@@ -14,16 +14,17 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
 Place an order on a food app. Four things must happen: reserve the restaurant's items, charge the card, create the delivery, and send the confirmation. Each lives in its own service with its own database. What if the charge succeeds and the delivery service is down?
 
-A **local transaction** (`BEGIN … COMMIT`) can't span databases. A **distributed transaction** tries to. Three tools, with very different trade-offs.
+A **local <Term t="transaction">transaction</Term>** (`BEGIN … COMMIT`, all-or-nothing inside one database) can't span databases. A **distributed transaction** tries to. Three tools, with very different trade-offs.
 
 ## Two-phase commit (2PC)
 
-A **coordinator** asks every participant to prepare, then commits only if all said yes.
+A **coordinator** asks every participant (each database involved) to prepare, then commits only if all said yes. Like a wedding: the officiant asks both people "do you?", and only if both say yes is it done.
 
-1. **Prepare:** each participant does the work, locks what it needs, writes a "prepared" record, and votes yes or no.
+1. **Prepare:** each participant does the work, <Term t="lock">locks</Term> what it needs, writes a "prepared" record, and votes yes or no.
 2. **Commit or abort:** if every vote is yes, the coordinator sends COMMIT; otherwise ABORT.
 
 <FlowAnimation
@@ -57,11 +58,11 @@ A **coordinator** asks every participant to prepare, then commits only if all sa
 
 Run the second scenario: that wait is the flaw. Prepared participants **block**. Their locks stay until the coordinator recovers, so a stalled coordinator can freeze inventory and payments for everyone. 2PC is correct but slow and fragile, and it needs every participant to support it. Most cloud services and many NoSQL stores don't.
 
-Use 2PC inside one database cluster (Spanner, CockroachDB do this internally) or where you control all participants. Across independent services, prefer a saga.
+Use 2PC inside one database cluster (<Term t="spanner">Spanner</Term>, <Term t="cockroachdb">CockroachDB</Term> do this internally) or where you control all participants. Across independent services, prefer a saga.
 
 ## Sagas
 
-A **saga** is a sequence of local transactions. Each step commits right away. If a later step fails, the saga runs **compensating actions** to undo the earlier steps.
+A **saga** is a sequence of local transactions. Each step commits right away. If a later step fails, the saga runs **<Term t="compensation">compensating actions</Term>** to undo the earlier steps. Like cancelling a trip: if the hotel is full after you've booked the flight, you cancel the flight.
 
 ```text
 ReserveItems   → ok
@@ -74,17 +75,17 @@ CreateDelivery → FAILS
 
 Two styles:
 - **Choreography:** each service listens for events and reacts. Simple for two or three steps; hard to follow for ten.
-- **Orchestration:** a saga coordinator (a state machine, such as Temporal or AWS Step Functions) tells each service what to do. Easier to see and debug.
+- **Orchestration:** a saga coordinator (a <Term t="state-machine">state machine</Term>, such as <Term t="temporal">Temporal or AWS Step Functions</Term>) tells each service what to do. Easier to see and debug.
 
-The trade-off: during a saga, the system is **visibly inconsistent**. The customer may see a charge before the order is confirmed. Design the UI for `PENDING` states and make every step and compensation **idempotent**, since messages get retried.
+The trade-off: during a saga, the system is **visibly inconsistent**. The customer may see a charge before the order is confirmed. Design the UI for `PENDING` states and make every step and compensation **<Term t="idempotent">idempotent</Term>**, since messages get retried.
 
 Compensation is not a rollback. A refund is a new transaction; the card statement still shows the charge. Some actions can't be compensated at all (an email already sent), so put irreversible steps last.
 
 ## The transactional outbox
 
-A common bug: save the order in the database, then publish `OrderPlaced` to Kafka. If the process crashes between the two, the order exists but nobody knows.
+A common bug: save the order in the database, then publish `OrderPlaced` to <Term t="kafka">Kafka</Term>. If the process crashes between the two, the order exists but nobody knows.
 
-The **outbox** fixes it. Write the event into an `outbox` table **in the same local transaction** as the business change. A relay (a poller, or CDC reading the database log) publishes the outbox rows and marks them sent. Delivery is at-least-once, so consumers must be idempotent (see [message queues](/hld/building-blocks/message-queues/)).
+The **<Term t="outbox">outbox</Term>** fixes it. Write the event into an `outbox` table **in the same local transaction** as the business change. A <Term t="relay">relay</Term> (a poller, or <Term t="cdc">CDC</Term> reading the database log) publishes the outbox rows and marks them sent. Delivery is at-least-once, so consumers must be idempotent (see [message queues](/hld/building-blocks/message-queues/)).
 
 <Soundbite>
 "For the order I use a saga orchestrated with a state machine: reserve items, charge, create delivery. If delivery fails, it refunds and releases stock as compensations. Each step is idempotent, and the order sits in PENDING until the saga finishes. Events go out through a transactional outbox, so the database write and the event can't disagree. I avoid 2PC across these services, because a crashed coordinator would lock inventory and payments."

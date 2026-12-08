@@ -1058,6 +1058,129 @@ export const GLOSSARY = {
 		def: 'A fixed set of threads that tasks borrow and return. When all are busy, new tasks wait, which caps how much one kind of work can grab.',
 	},
 
+	// ── Distributed systems ──────────────────────────────────────────────
+	'distributed-system': {
+		term: 'Distributed system',
+		def: 'A system made of several machines that work together over a network. Any machine or link can fail while the rest keep running.',
+		link: '/hld/distributed-systems/failures-and-partitions/',
+	},
+	cluster: {
+		term: 'Cluster',
+		def: 'A group of machines (nodes) working together as one system, like the 3 or 5 servers that make up one database.',
+	},
+	node: {
+		term: 'Node',
+		def: 'One machine (or one process) in a group of machines working together.',
+	},
+	'false-positive': {
+		term: 'False positive',
+		def: 'An alarm that\'s wrong: the check says "dead" (or "present") when it isn\'t. A false negative is the opposite: missing something that\'s really there.',
+	},
+	'phi-accrual': {
+		term: 'Phi accrual detector',
+		def: 'A failure detector that learns how late heartbeats normally are on each link and reports a suspicion level, instead of using one fixed timeout.',
+	},
+	lease: {
+		term: 'Lease',
+		def: 'A lock that expires on its own after a set time unless renewed. If the holder crashes, the lease runs out and someone else can take over.',
+		link: '/hld/distributed-systems/consensus-and-leaders/#distributed-locks',
+	},
+	epoch: {
+		term: 'Term / epoch',
+		def: 'A number that goes up by one every time a new leader is chosen. A message carrying an older number came from an old leader and can be ignored.',
+	},
+	consensus: {
+		term: 'Consensus',
+		def: 'Getting a group of machines to agree on one value (like "who is leader") even when some crash or messages are delayed. Done by majority vote.',
+		link: '/hld/distributed-systems/consensus-and-leaders/',
+	},
+	raft: {
+		term: 'Raft',
+		def: 'The most widely used consensus algorithm, designed to be easy to understand. Nodes elect a leader by majority vote and the leader copies a log to the rest.',
+		link: '/hld/distributed-systems/consensus-and-leaders/#raft-in-one-picture',
+	},
+	consul: {
+		term: 'Consul',
+		def: 'A HashiCorp tool for service discovery and configuration, built on Raft, often used like etcd or ZooKeeper.',
+	},
+	cockroachdb: {
+		term: 'CockroachDB',
+		def: 'A distributed SQL database inspired by Spanner: it spreads data across many machines and uses Raft to keep copies consistent.',
+	},
+	kraft: {
+		term: 'KRaft',
+		def: 'Kafka\'s built-in Raft-based consensus, which replaced its older dependence on ZooKeeper for managing the cluster.',
+	},
+	vm: {
+		term: 'VM (virtual machine)',
+		def: 'A software computer running on a real one. Cloud servers are usually VMs; they can be paused, moved or slowed by the host without warning.',
+	},
+	zxid: {
+		term: 'zxid',
+		def: 'ZooKeeper\'s transaction ID: a number that always increases, so it can be used as a fencing token.',
+	},
+	redlock: {
+		term: 'Redlock',
+		def: 'An algorithm for a distributed lock across several Redis servers. Popular, but criticised because it relies on clocks and timing behaving well.',
+	},
+	ntp: {
+		term: 'NTP',
+		def: 'Network Time Protocol: how computers set their clocks from time servers over the internet. Keeps clocks close, but never perfectly equal.',
+	},
+	'wall-clock': {
+		term: 'Wall clock vs monotonic clock',
+		def: 'The wall clock tells the date and time and can jump (even backwards) when corrected. A monotonic clock only counts forward, so it is the right one for measuring durations.',
+	},
+	causality: {
+		term: 'Causality',
+		def: 'One event could have caused another, e.g. a reply depends on the message it answers. Causal order means causes always appear before their effects.',
+	},
+	lamport: {
+		term: 'Lamport timestamp',
+		def: 'A counter each node keeps and bumps on every event and message. It gives an order that never puts an effect before its cause, without trusting clocks.',
+		link: '/hld/distributed-systems/time-and-ordering/#lamport-timestamps-order-without-clocks',
+	},
+	'vector-clock': {
+		term: 'Vector clock',
+		def: 'One counter per node, attached to each version of a value. Comparing two vector clocks tells you whether one version came after the other or whether they were concurrent.',
+		link: '/hld/distributed-systems/time-and-ordering/#vector-clocks-detecting-concurrency',
+	},
+	truetime: {
+		term: 'TrueTime',
+		def: 'Google\'s clock system using GPS and atomic clocks in every data centre. It knows its own error bound, which lets Spanner order transactions globally.',
+	},
+	siblings: {
+		term: 'Siblings',
+		def: 'Two versions of the same value kept side by side because they were written concurrently and neither clearly wins. The app merges them later.',
+	},
+	'state-machine': {
+		term: 'State machine',
+		def: 'A process that is always in one named state (PENDING, PAID, SHIPPED) and moves between states by fixed rules. Easy to reason about and resume after a crash.',
+	},
+	compensation: {
+		term: 'Compensating action',
+		def: 'A new step that undoes the effect of an earlier completed step, like a refund for a charge. It doesn\'t erase history; it reverses the outcome.',
+		link: '/hld/distributed-systems/distributed-transactions/#sagas',
+	},
+	saga: {
+		term: 'Saga',
+		def: 'A long operation split into steps, each committed on its own. If a later step fails, earlier ones are undone with compensating actions.',
+		link: '/hld/distributed-systems/distributed-transactions/#sagas',
+	},
+	'two-phase-commit': {
+		term: 'Two-phase commit (2PC)',
+		def: 'A coordinator asks every database to prepare (lock and promise), then tells all to commit only if all said yes. Correct, but everything waits if the coordinator dies.',
+		link: '/hld/distributed-systems/distributed-transactions/#two-phase-commit-2pc',
+	},
+	relay: {
+		term: 'Relay / poller',
+		def: 'A small background process that repeatedly checks a table (polls) for new rows and passes them on, e.g. publishing outbox events to Kafka.',
+	},
+	watchdog: {
+		term: 'Watchdog',
+		def: 'A timer that restarts or shuts down a machine if it stops checking in, so a stuck node can\'t keep acting.',
+	},
+
 	// ── Networking ───────────────────────────────────────────────────────
 	'ip-address': {
 		term: 'IP address',

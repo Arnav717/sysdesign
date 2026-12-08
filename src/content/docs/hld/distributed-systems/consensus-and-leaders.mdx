@@ -14,14 +14,19 @@ import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
 import FollowUps from '../../../../components/lesson/FollowUps.astro';
+import Term from '../../../../components/lesson/Term.astro';
 
-Many systems need the same thing: a group of machines has to agree on **one** answer. Who is the leader? Who owns this shard? Which write came first? **Consensus** is the problem of getting a majority to agree on a value, even when some nodes crash and messages are delayed.
+Many systems need the same thing: a group of machines has to agree on **one** answer. Who is the leader? Who owns this shard? Which write came first? **<Term t="consensus">Consensus</Term>** is the problem of getting a majority to agree on a value, even when some <Term t="node">nodes</Term> crash and messages are delayed. It's how a group of machines acts as one reliable decision-maker.
 
-You rarely build consensus yourself. You use it through etcd, ZooKeeper, Consul, or a database that embeds it (Spanner, CockroachDB, Kafka's KRaft). Interviews expect you to know **what it guarantees and how it elects a leader**.
+:::note[Before you start]
+This lesson builds on [failures and partitions](/hld/distributed-systems/failures-and-partitions/) (heartbeats, split brain) and [replication](/hld/building-blocks/replication/) (leaders and followers). It's one of the harder lessons; take the animation slowly.
+:::
+
+You rarely build consensus yourself. You use it through <Term t="etcd-zk">etcd, ZooKeeper</Term>, <Term t="consul">Consul</Term>, or a database that embeds it (<Term t="spanner">Spanner</Term>, <Term t="cockroachdb">CockroachDB</Term>, Kafka's <Term t="kraft">KRaft</Term>). Interviews expect you to know **what it guarantees and how it elects a leader**.
 
 ## Why majorities
 
-Any two majorities of the same group overlap in at least one node. So if a value was agreed by a majority, every later majority contains someone who knows it. That overlap is the whole trick.
+Any two majorities of the same group overlap in at least one node. With 5 nodes, any group of 3 and any other group of 3 must share at least one member, because 3 + 3 = 6 is more than 5. So if a value was agreed by a majority, every later majority contains someone who knows it. That overlap is the whole trick.
 
 | Cluster size | Majority needed | Failures tolerated |
 |---|---|---|
@@ -34,12 +39,12 @@ Odd sizes are standard: 4 nodes tolerate the same single failure as 3, but cost 
 
 ## Raft in one picture
 
-Raft, used by etcd, Consul and CockroachDB, splits the problem into understandable parts:
+<Term t="raft">Raft</Term>, used by etcd, Consul and CockroachDB, splits the problem into understandable parts:
 
 - Time is divided into numbered **terms**. Each term has at most one leader.
 - Nodes are **followers** by default. If a follower hears nothing from a leader for a random timeout, it becomes a **candidate**, increments the term, and asks for votes.
 - A candidate that gets votes from a **majority** becomes leader. Each node votes at most once per term, so there is only one winner.
-- The leader sends heartbeats to keep followers from starting elections, and replicates its log. A write counts as committed once a majority has stored it.
+- The leader sends <Term t="heartbeat">heartbeats</Term> to keep followers from starting elections, and replicates its log (the ordered list of changes). A write counts as committed once a majority has stored it.
 
 The random timeouts matter. If every follower timed out at the same moment, they would split the votes and nobody would win. Randomness makes one candidate usually win quickly.
 
@@ -73,9 +78,9 @@ Step through it with the arrows or the bar. Notice that node 3 could also have b
 
 ## Fencing tokens
 
-A leader can pause (a long GC, a slow VM) while the cluster elects someone new. When the old leader wakes up it still believes it is leader. Without protection it may keep writing.
+A leader can pause (a long <Term t="gc-pause">GC</Term>, a slow <Term t="vm">VM</Term>) while the <Term t="cluster">cluster</Term> elects someone new. When the old leader wakes up it still believes it is leader. Without protection it may keep writing.
 
-The fix is the **fencing token**: every leadership grant carries a number that only goes up (the Raft term, or ZooKeeper's zxid). The protected resource, such as a storage system or database, remembers the highest token it has seen and **rejects anything lower**.
+The fix is the **fencing token**: every leadership grant carries a number that only goes up (the Raft term, or ZooKeeper's <Term t="zxid">zxid</Term>). The protected resource, such as a storage system or database, remembers the highest token it has seen and **rejects anything lower**.
 
 ```text
 Client A gets lock, token 33   → pauses (GC)
@@ -87,13 +92,13 @@ Without this, a lock service alone cannot make a paused client safe. The lock on
 
 ## Distributed locks
 
-A **lock** gives one client exclusive access to a resource: "only one worker processes this invoice". Locks in systems you build are usually **leases** with an expiry, so a crashed holder doesn't block everyone forever.
+A **lock** gives one client exclusive access to a resource: "only one worker processes this invoice". Locks in systems you build are usually **<Term t="lease">leases</Term>** with an expiry, so a crashed holder doesn't block everyone forever.
 
-- Take the lock with a unique value and a TTL (`SET key value NX PX 30000` in Redis).
+- Take the lock with a unique value and a <Term t="ttl">TTL</Term> (`SET key value NX PX 30000` in <Term t="redis">Redis</Term>: set only if it doesn't exist, expire after 30,000 ms).
 - Release only if the value still matches, so you don't delete someone else's lock.
-- For correctness, add a **fencing token** as above. Redlock is popular, but it has known timing assumptions (see Martin Kleppmann's critique); for money-moving or inventory correctness, use a consensus store (etcd, ZooKeeper) or make the resource itself enforce the constraint, such as a conditional update.
+- For correctness, add a **fencing token** as above. <Term t="redlock">Redlock</Term> is popular, but it has known timing assumptions (see Martin Kleppmann's critique; he wrote the well-known book *Designing Data-Intensive Applications*); for money-moving or inventory correctness, use a consensus store (etcd, ZooKeeper) or make the resource itself enforce the constraint, such as a conditional update.
 
-A cache lock to stop a stampede can accept a rare double rebuild. A lock protecting a payment cannot.
+A cache lock to stop a [stampede](/hld/building-blocks/cache-eviction-and-invalidation/#cache-stampede-thundering-herd) can accept a rare double rebuild. A lock protecting a payment cannot.
 
 <Soundbite>
 "Leader election uses Raft: a follower that stops hearing heartbeats starts a term, and whoever gets a majority leads, so there is at most one leader per term. Every leadership grant has a fencing token, and the storage layer rejects writes with an old token, so a leader that paused can't corrupt data. For locks I use a lease with a TTL, plus that same token, because a plain lock can't stop a paused client on its own."
