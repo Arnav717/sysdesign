@@ -3,12 +3,13 @@ title: Failures, partitions and split brain
 description: Why distributed systems fail in partial, confusing ways. Timeouts you cannot trust, heartbeats and failure detectors, network partitions, and split brain, with the fixes interviewers expect.
 sidebar:
   order: 1
-minutes: 14
+minutes: 17
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Meta, Uber, Netflix, Stripe, Razorpay]
 ---
 
+import ClusterSim from '../../../../components/viz/ClusterSim.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -41,10 +42,10 @@ The key word is *suspected*. A failure detector can be wrong. Systems like <Term
 A **<Term t="network-partition">network partition</Term>** cuts a <Term t="cluster">cluster</Term> into groups that can't talk to each other. Both groups are still running, and both are sure the other side is dead.
 
 ```text
-   Region A: nodes 1, 2          Region B: node 3
+   Zone A: node 1                Zone B: nodes 2, 3
    ┌──────────────┐   X X X    ┌──────────────┐
-   │ 1 (leader)   │────────────│ 3            │
-   │ 2            │   link down│              │
+   │ 1 (leader)   │────────────│ 2            │
+   │              │  link down │ 3            │
    └──────────────┘            └──────────────┘
 ```
 
@@ -52,16 +53,32 @@ Partitions are rarer than crashes, but they happen: a failed network switch, a b
 
 ## Split brain
 
-<Term t="split-brain">Split brain</Term> is when **two nodes both believe they are the leader** (the one node allowed to accept writes, see [replication](/hld/building-blocks/replication/)) and both accept writes. Say node 1 is leader. The network splits, node 2 and node 3 can't reach node 1, so they elect node 3 as the new leader. Now clients on both sides write to different leaders. When the partition heals, the data has diverged and someone has to lose writes.
+<Term t="split-brain">Split brain</Term> is when **two nodes both believe they are the leader** (the one node allowed to accept writes, see [replication](/hld/building-blocks/replication/)) and both accept writes. In the picture above, node 1 is the leader. The network splits, nodes 2 and 3 stop hearing from it, and they elect node 3. If node 1 also keeps accepting writes, clients on the two sides are writing to different leaders. When the partition heals, the data has diverged and someone has to lose writes.
 
 Fixes:
-- **Majority quorums.** A leader needs votes from more than half the nodes. In a 3-node cluster, the side with 1 node can't elect a leader, so it stops accepting writes. Only one side can have a majority. This is how <Term t="raft">Raft</Term>, <Term t="etcd-zk">ZooKeeper and etcd</Term> prevent split brain.
+- **Majority quorums.** A leader needs votes from more than half the nodes. In a 3-node cluster, the side with 1 node can't confirm any write, even if that node used to be the leader, so it stops accepting them. Only one side can have a majority. This is how <Term t="raft">Raft</Term>, <Term t="etcd-zk">ZooKeeper and etcd</Term> prevent split brain.
 - **<Term t="fencing">Fencing tokens</Term>.** Each new leader gets a higher number (a <Term t="epoch">term or epoch</Term>). Storage rejects writes carrying an old number, so a leader that doesn't know it was replaced can't do damage. We'll come back to this in the next lesson.
 - **<Term t="watchdog">Watchdogs</Term> and STONITH** ("shoot the other node in the head"): a node that loses its <Term t="lease">lease</Term> kills itself or cuts its own power, so it can't write.
+
+### Try it: cause a split brain
+
+Below is a five-node cluster with the majority rule **on**. Write a few values, cut the network, wait for the election, then write to both sides and heal. Watch what happens to the writes on the small side.
+
+Then turn **Majority rule** off and do exactly the same thing.
+
+<ClusterSim client:visible allowUnsafe />
+
+What to notice:
+
+- **Rule on:** the old leader still *thinks* it leads, but it can't reach three nodes, so its writes are never confirmed. Throwing them away after healing is safe, because no client was told "OK".
+- **Rule off:** both leaders say "OK". After healing, one side's confirmed writes are gone. That is the damage split brain does.
+- **Crash three nodes** with the rule on: the cluster refuses writes. It gives up availability to stay correct.
 
 ## Partial failure is the normal state
 
 Real clusters rarely fail all at once. One disk is slow, one link drops 5% of packets, one zone is overloaded. These are **gray failures**: the node looks alive to a heartbeat but serves requests badly. Good designs watch **latency and error rate per dependency**, not only "is it up", and use **<Term t="circuit-breaker">circuit breakers</Term>** to stop sending work to a sick node.
+
+Partitions can be partial too. A may reach B, and B may reach C, while A can't reach C. Two nodes can then disagree about who is alive, and both be right about what they see. That's one more reason to let a majority decide instead of trusting any single node's view.
 
 <Soundbite>
 "I assume any call can fail with no answer. So every write carries an idempotency key, retries use backoff with jitter, and failure detection uses heartbeats with a tolerance. For leadership I rely on a majority quorum, so a minority partition can't accept writes, and every leader carries a fencing token so a stale leader can't corrupt data after it's replaced."
@@ -90,6 +107,8 @@ Real clusters rarely fail all at once. One disk is slow, one link drops 5% of pa
 		{ q: 'A service times out calling a payment API. What can you say for sure?', options: ['The payment failed', 'The payment succeeded', 'Only that the caller stopped waiting; the outcome is unknown', 'The network is down'], answer: 2, explain: 'A timeout is an unknown outcome. Query the status or retry with an idempotency key.' },
 		{ q: 'A 5-node cluster splits into groups of 2 and 3. Which group can keep accepting writes?', options: ['Both', 'Neither', 'The group of 3 (a majority)', 'The group of 2, since it is smaller'], answer: 2, explain: 'Only a majority can elect a leader, so only one side stays writable. That is what prevents split brain.' },
 		{ q: 'What is a fencing token for?', options: ['Encrypting messages', 'Rejecting writes from an old leader that does not know it was replaced', 'Speeding up heartbeats', 'Load balancing'], answer: 1, explain: 'Each new leader gets a higher token. Storage refuses anything with a lower one.' },
+		{ q: 'A leader is cut off on the minority side but has not noticed yet. A client sends it a write. What should happen?', options: ['It confirms the write and syncs later', 'It cannot reach a majority, so it never confirms the write', 'It forwards the write over the broken link', 'It deletes its data'], answer: 1, explain: 'A write counts only once a majority has stored it. Without one, the client gets a timeout or an error and retries against the new leader.' },
+		{ q: 'A server passes every health check, but 5% of its requests take 10 seconds. What is this, and what catches it?', options: ['A crash; heartbeats catch it', 'A gray failure; per-server latency and error rates catch it', 'A partition; a quorum catches it', 'Split brain; fencing catches it'], answer: 1, explain: 'The node looks alive, so simple checks pass. Watching real latency and errors shows the problem, and a load balancer can then eject the node.' },
 	]}
 />
 

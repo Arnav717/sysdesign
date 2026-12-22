@@ -40,7 +40,7 @@ A **<Term t="geohash">geohash</Term>** divides the world into a grid recursively
 | 6 | 1.2 km × 0.6 km | A few streets |
 | 7 | 153 m × 153 m | A block |
 
-The key property: **places that share a prefix are in the same cell**. `tdr1y` (central Bengaluru) contains `tdr1yv`, `tdr1yw`… So "everything in this cell" is a **prefix query** ("all codes starting with `tdr1y`"), which a plain B-tree index (or a Redis <Term t="sorted-set">sorted set</Term>) answers fast.
+The key property: **places that share a prefix are in the same cell**. `tdr1v` (central Bengaluru) contains `tdr1v8`, `tdr1v9`… So "everything in this cell" is a **prefix query** ("all codes starting with `tdr1v`"), which a plain B-tree index (or a Redis <Term t="sorted-set">sorted set</Term>) answers fast.
 
 ### The edge problem
 
@@ -61,7 +61,7 @@ What to notice:
 A **<Term t="quadtree">quadtree</Term>** starts with one square for the whole area and **splits any square holding too many places into four**. Dense city centres end up with tiny cells, empty areas keep big ones, so every leaf holds roughly the same number of places.
 
 - To search, walk down the tree and check only leaves that touch the search area.
-- Usually built **in memory** (it's a tree of pointers, not database rows), and rebuilt or updated as data changes. Good for a "nearby places" service where places change slowly: a few hundred MB of RAM holds hundreds of millions of points.
+- Usually built **in memory** (it's a tree of pointers, not database rows), and rebuilt or updated as data changes. Good for a "nearby places" service where places change slowly: 100 million places at about 24 bytes each (ID, latitude, longitude) is roughly 2.4 GB plus the tree itself, so it fits on one server.
 - For "find the k nearest", expand outward until you've found k.
 
 ## S2 and H3: cells on a sphere
@@ -88,14 +88,14 @@ Restaurants barely move; drivers move constantly. A city with 50,000 active driv
 
 - **Don't write every ping to the main database.** Keep **current** locations in memory (<Term t="ram">RAM</Term>): Redis GEO, or an in-memory index keyed by H3/geohash cell (`cell → set of driver IDs`).
 - On each ping, update the driver's position; if they crossed into a new cell, move them between cell sets.
-- **Expire stale drivers** (no ping for 30 s → not available).
+- **Expire stale drivers** (no ping for 30 s → not available). Redis can't put a TTL on a single member of a GEO set, so also keep a sorted set of `driver → last ping time`, ignore old entries when matching, and sweep them out every few seconds.
 - Shard by **region / city or cell**, since queries are local.
 - Send location history to a separate pipeline (Kafka → storage) for trips, ETAs and analytics.
 
 To match a rider: look up drivers in the rider's cell and neighbouring rings, rank by <Term t="eta">ETA</Term> (road distance, not straight-line), and offer the trip to the best candidate.
 
 <Soundbite>
-"Restaurant locations change rarely, so they live in Postgres with PostGIS, and a nearby search uses a geohash-6 prefix over the user's cell and its 8 neighbours, then filters by real distance and ranks by rating and ETA. Driver locations are different: they update every few seconds, so we keep only current positions in Redis, keyed by H3 cell and sharded by city, with a 30-second expiry so offline drivers disappear."
+"Restaurant locations change rarely, so they live in Postgres with PostGIS, and a nearby search is an `ST_DWithin` query on a spatial index, ranked by rating and ETA. Without PostGIS I'd index a geohash column and search the 5-character cell plus its 8 neighbours, which covers a 3 km radius, then filter by real distance. Driver locations are different: they update every few seconds, so we keep only current positions in Redis, keyed by H3 cell and sharded by city, and drop any driver whose last ping is over 30 seconds old."
 </Soundbite>
 
 <FollowUps

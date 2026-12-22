@@ -68,7 +68,7 @@ Caches exist at almost every layer between the user and the data. A request migh
 | **Load balancer / gateway** | <Term t="nginx">Nginx</Term>, <Term t="varnish">Varnish</Term> | Whole HTTP responses | Same page for many users |
 | **In-process (local)** | A HashMap, <Term t="local-cache">Caffeine, Guava</Term> | Hot objects inside your app server's memory | Fastest possible; config, hot keys |
 | **Distributed cache** | <Term t="redis">Redis</Term>, <Term t="memcached">Memcached</Term> | Anything: sessions, query results, timelines | Shared by all app servers |
-| **Database** | <Term t="buffer-pool">Buffer pool</Term>, query cache | Recently read disk pages | Built in; free |
+| **Database** | <Term t="buffer-pool">Buffer pool</Term> | Recently read disk pages | Built in; free |
 
 **Local vs distributed cache** is a classic trade-off. A **local** (in-process) cache lives inside each app server's own memory, like a hash map in your code. A **distributed** cache is a separate server (or group of servers) that every app server talks to over the network:
 
@@ -162,9 +162,14 @@ These are the two standard shared caches. Both keep data in RAM and answer in un
 | Data types | Strings, hashes, lists, sets, sorted sets, streams… | Strings (blobs) only |
 | <Term t="persistence">Persistence</Term> | Optional (snapshots, append-only log) | None. Memory only |
 | <Term t="replication">Replication</Term> & <Term t="failover">failover</Term> | Yes | No (client-side only) |
-| Threads | Mainly single-threaded per shard | Multi-threaded |
-| Extras | <Term t="pub-sub">Pub/sub</Term>, Lua scripts (small programs run inside Redis), <Term t="ttl">TTL</Term> per key, <Term t="atomic">atomic</Term> counters | Very simple and fast |
+| Threads | Commands run one at a time; extra threads help with network I/O | Multi-threaded |
+| <Term t="ttl">TTL</Term> per key, <Term t="atomic">atomic</Term> counters | Yes | Yes |
+| Extras | <Term t="pub-sub">Pub/sub</Term>, Lua scripts (small programs run inside Redis), geo and vector search | None: very simple and fast |
 | Pick it when… | **Default choice.** You need structures like leaderboards (<Term t="sorted-set">sorted sets</Term>) or counters | You need a plain, simple key-value cache at huge scale |
+
+:::note[Redis and Valkey]
+In 2024 Redis moved to a more restrictive licence, and the community forked the last open version as **<Term t="valkey">Valkey</Term>**, now hosted by the Linux Foundation and offered by AWS and others. Redis added an open-source licence (AGPL) back in version 8, in 2025. For a design interview the two are interchangeable: say "Redis" and move on. If you're asked, that's the story.
+:::
 
 When one cache machine isn't enough, you **split keys across many nodes**. Doing that so that adding a node doesn't reshuffle every key is exactly what **[consistent hashing](/hld/building-blocks/consistent-hashing/)** solves. (Redis Cluster uses a related idea: 16,384 fixed <Term t="hash-slots">"hash slots"</Term> assigned to nodes.) Each machine in a group like this is called a **node**.
 

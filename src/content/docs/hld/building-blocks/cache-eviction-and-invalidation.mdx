@@ -3,7 +3,7 @@ title: Cache eviction, invalidation and failures
 description: What to throw out when the cache is full (LRU, LFU, FIFO, TTL) with a live simulator, keeping cached data correct after writes, and the four classic failures, stampede, avalanche, penetration and hot keys.
 sidebar:
   order: 3
-minutes: 13
+minutes: 14
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Meta, Microsoft, Uber, Netflix, Flipkart, Swiggy]
@@ -41,8 +41,12 @@ Try them. The same requests go to all three caches at once. Try the **"Hot key"*
 Things to notice:
 
 - In **Hot key**, `A` is requested every other time. LRU keeps it because it's always recent. LFU keeps it because its count is high. FIFO throws it out just because it got old.
-- In **Scan**, every key is new until the sequence repeats. Hit ratio is terrible for every policy. That's a real problem: a <Term t="batch-job">batch job</Term> reading every row once can **wipe a cache**. Some systems guard against it (e.g. scan-resistant variants of LRU).
+- In **Scan**, every key is new until the sequence repeats. Hit ratio is terrible for every policy. That's a real problem: a <Term t="batch-job">batch job</Term> reading every row once can **wipe a cache**. Modern policies guard against it by making new keys **prove themselves**: a key seen once goes into a small trial area and is dropped quickly unless it's requested again. **W-TinyLFU** (used by the Caffeine library in Java) and **S3-FIFO** both work this way.
 - In **Burst then repeat**, LFU keeps X and Y because they were popular early. That's LFU's weakness: it remembers the past too well.
+
+:::tip[Check the setting in Redis]
+Redis doesn't evict anything by default. Its default `maxmemory-policy` is `noeviction`, which means that once memory is full, **writes fail with an error**. For a cache, set a memory limit and a policy such as `allkeys-lru` or `allkeys-lfu`.
+:::
 
 ### How LRU is built (a favourite interview follow-up)
 
@@ -78,7 +82,7 @@ Why **delete** and not **update** the cache? Because of <Term t="race-condition"
 3. Request B updates the cache to `12`.
 4. Request A (slow network) updates the cache to `10`.
 
-The database says 12 but the cache says 10, **forever** (until the TTL runs out). If both requests had **deleted** the key instead, the next read would load the correct value, 12. Deleting is safe no matter the order.
+The database says 12 but the cache says 10, **forever** (until the TTL runs out). If both requests had **deleted** the key instead, the next read would load the correct value, 12. Deleting is safe whichever *write* finishes first. One rarer race remains, between a slow **read** and a write; the first follow-up question below covers it.
 
 ### 3. Event-based invalidation
 

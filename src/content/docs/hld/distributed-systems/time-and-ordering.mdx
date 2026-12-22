@@ -1,18 +1,20 @@
 ---
 title: Clocks and ordering
-description: Why wall-clock time cannot order events across machines. Clock skew, last-write-wins pitfalls, Lamport timestamps, and vector clocks for detecting concurrent writes.
+description: Why wall-clock time cannot order events across machines. Clock skew, last-write-wins pitfalls, Lamport timestamps, vector clocks and hybrid clocks, compared live on the same two writes.
 sidebar:
   order: 3
-minutes: 12
+minutes: 15
 difficulty: advanced
 priority: good-to-know
-companies: [Amazon, Google, Netflix, Cassandra users, Riak users]
+companies: [Amazon, Google, Netflix]
 ---
 
 import Term from '../../../../components/lesson/Term.astro';
+import ClockSim from '../../../../components/viz/ClockSim.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
+import FollowUps from '../../../../components/lesson/FollowUps.astro';
 
 "Which write happened last?" sounds simple. On one machine, it is. Across machines, the answer depends on clocks, and clocks lie.
 
@@ -24,9 +26,30 @@ Every machine's clock is driven by a small quartz crystal, and no two tick at ex
 - A clock can jump **backwards** when corrected.
 - A <Term t="vm">VM</Term> can pause, and its clock can resume far from the real time.
 
-So if node A writes `x = 1` at 10:00:00.005 and node B writes `x = 2` at 10:00:00.003, B's write happened **first** in real time, yet A's timestamp is later. If the database uses "latest timestamp wins", it keeps `x = 1` and silently drops a write that happened later.
+Here's how that loses data. Server A's clock runs a few milliseconds **fast**:
 
-This is **last-write-wins (LWW)**. It is simple, cheap, and loses data when clocks skew. <Term t="cassandra">Cassandra</Term> and <Term t="dynamodb">DynamoDB</Term>-style stores use it by default, so knowing its failure is a common interview point.
+| Real order | Write | Timestamp it gets |
+|---|---|---|
+| First | A writes `x = 1` | 10:00:00.**005** (fast clock) |
+| Second, 1 ms later | B writes `x = 2` | 10:00:00.**003** (correct clock) |
+
+If the database keeps the "latest timestamp", it keeps `x = 1`. The newer write, `x = 2`, was confirmed to the client and then silently thrown away.
+
+This rule is called **last-write-wins (LWW)**. It is simple, cheap, and loses data when clocks skew. <Term t="cassandra">Cassandra</Term> uses it for every write, and <Term t="dynamodb">DynamoDB</Term> uses it between regions in the default mode of its global tables, so knowing how it fails is a common interview point.
+
+### Try it: skew a clock
+
+Server B always writes 20 ms after server A. Drag B's clock and see which schemes still get the order right. Then switch between "B had seen A's write" and "B had not seen it".
+
+<ClockSim client:visible />
+
+What to notice:
+
+- **Wall clock:** past −20 ms of skew, B's newer write loses, even when B was replying to A.
+- **Lamport** gets the order right when B had seen A's write. When it hadn't, you get a tie and no hint that the writes were unrelated.
+- **Vector clocks** are the only ones that say "these two are concurrent".
+
+The rest of the lesson explains the three schemes in the lower rows.
 
 ## Lamport timestamps: order without clocks
 
@@ -56,18 +79,37 @@ Compare the vectors:
 
 Vector clocks grow with the number of nodes that write, so systems prune old entries. The benefit is that conflicts are **detected**, not silently lost.
 
+## Hybrid logical clocks: close to real time, safe for causality
+
+Lamport counters have a practical annoyance: "event 48,211" says nothing about *when*. A **<Term t="hlc">hybrid logical clock</Term>** (HLC) fixes that by storing two parts, `(time, counter)`:
+
+- Normally `time` is the machine's own clock.
+- If a message arrives with a **later** time than your clock, use that time and bump the counter instead of going backwards.
+
+So causes always sort before effects, like Lamport, and the value stays close to real time, so you can ask for "the data as of 10:05". <Term t="cockroachdb">CockroachDB</Term> and <Term t="mongodb">MongoDB</Term> use this idea. Like Lamport timestamps, an HLC can't tell you that two writes were concurrent.
+
 ## Which to use?
 
 | Need | Use |
 |---|---|
 | Simple "latest value" data where some loss is acceptable | Last-write-wins with a timestamp |
 | A total order of events for a log or queue | Sequence numbers from one leader, or Lamport timestamps |
+| Timestamps that respect causality and stay near real time | Hybrid logical clocks |
 | Detect and merge conflicting writes | Vector clocks, or <Term t="crdt">CRDTs</Term> that merge without conflicts |
 | Strictly ordered, globally consistent reads | <Term t="consensus">Consensus</Term>, or hardware-backed clocks (Google Spanner <Term t="truetime">TrueTime</Term>) |
 
 <Soundbite>
 "I won't use wall-clock time to order writes across regions, because clock skew would silently drop writes under last-write-wins. Each record carries a version, and where concurrent writes are possible I keep them as siblings with vector clocks, or merge them with a CRDT for counters and sets. Strict ordering comes from one leader's sequence numbers."
 </Soundbite>
+
+<FollowUps
+	items={[
+		{ q: 'If clocks are unreliable, why do so many databases use last-write-wins?', a: 'It needs no coordination and no merge code, and for much data (a last-seen time, a cached profile) losing one of two near-simultaneous writes is harmless. It becomes a bug when both writes matter, like cart items or balances.' },
+		{ q: 'How do you order messages in a chat?', a: 'Give each conversation a **single place that assigns sequence numbers** (its shard leader). Order inside a conversation is then exact, and you never compare clocks. Show the wall-clock time to users, but don\'t sort by the sender\'s clock.' },
+		{ q: 'How does Spanner order transactions globally if clocks lie?', a: '**TrueTime** returns a range (“now is between these two times”) instead of one value, using GPS and atomic clocks to keep the range to a few milliseconds. Spanner **waits out** that uncertainty before making a commit visible, so timestamp order matches real order.' },
+		{ q: 'What do you do with two concurrent versions once you have found them?', a: 'Merge them if the data allows it (union of cart items, a **CRDT** counter), ask the user if it doesn\'t (two edits of the same document title), or pick one by a rule you can defend. The point is that it is a decision, not an accident.' },
+	]}
+/>
 
 ## Common mistakes
 
@@ -81,9 +123,11 @@ Vector clocks grow with the number of nodes that write, so systems prune old ent
 <Quiz
 	client:visible
 	questions={[
-		{ q: 'Why can last-write-wins lose a later write?', options: ['It keeps the lowest timestamp', 'A server with a slow clock can stamp an earlier real-time write with a later timestamp', 'It never keeps duplicates', 'It deletes old records'], answer: 1, explain: 'Clock skew makes the timestamp order differ from the real order, so the "latest" stamp is not the latest write.' },
+		{ q: 'Why can last-write-wins lose a later write?', options: ['It keeps the lowest timestamp', 'A server with a fast clock can stamp an earlier write with a later timestamp', 'It never keeps duplicates', 'It deletes old records'], answer: 1, explain: 'Clock skew makes the timestamp order differ from the real order, so the "latest" stamp is not the latest write.' },
 		{ q: 'Vector clocks show two writes are [2,0] and [1,3]. What is the relationship?', options: ['The first descends from the second', 'They are concurrent', 'They are identical', 'The second is older'], answer: 1, explain: 'Each is higher than the other in some position, so neither saw the other. Keep both and resolve.' },
 		{ q: 'Lamport timestamps say L(a) < L(b). What can you conclude?', options: ['a caused b', 'a may have caused b, or they are unrelated', 'a happened in real time before b', 'b is a copy of a'], answer: 1, explain: 'Lamport order is consistent with causality but does not prove it.' },
+		{ q: 'You measure how long a request took with the wall clock and sometimes get a negative number. Why?', options: ['The CPU is overloaded', 'The clock was corrected backwards in between; use a monotonic clock', 'The request was cached', 'Vector clocks are off'], answer: 1, explain: 'Wall clocks can jump. Monotonic clocks only move forward, so they are the right tool for durations and timeouts.' },
+		{ q: 'What does a hybrid logical clock add over a plain Lamport counter?', options: ['It detects concurrent writes', 'Its values stay close to real time, while causes still sort before effects', 'It needs no messages', 'It makes all clocks equal'], answer: 1, explain: 'An HLC keeps a physical time plus a counter. It is still a single order, so it cannot detect concurrency; vector clocks do that.' },
 	]}
 />
 
@@ -92,5 +136,6 @@ Vector clocks grow with the number of nodes that write, so systems prune old ent
 - **Last-write-wins** is simple and can silently drop writes.
 - **Lamport timestamps** respect causality but can't detect concurrency.
 - **Vector clocks** detect concurrent writes so you can merge or keep siblings.
+- **Hybrid logical clocks** give causal order with values close to real time.
 - Use monotonic clocks for measuring durations, and a single leader's sequence numbers for strict order.
 </Takeaways>

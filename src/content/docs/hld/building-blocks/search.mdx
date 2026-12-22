@@ -3,7 +3,7 @@ title: Search and inverted indexes
 description: How full-text search works. Inverted indexes with a live builder, analyzers, relevance ranking (BM25), Elasticsearch shards and replicas, keeping the index in sync with CDC, and typeahead.
 sidebar:
   order: 14
-minutes: 12
+minutes: 13
 difficulty: intermediate
 priority: good-to-know
 companies: [Google, Amazon, Meta, LinkedIn, Flipkart, Swiggy, Zomato]
@@ -73,19 +73,19 @@ The data lives in your main database. How do changes reach the search index?
 <FlowAnimation
 	client:visible
 	title="Syncing the database to the search index"
-	width={680}
-	height={260}
+	width={740}
+	height={280}
 	nodes={[
-		{ id: 'app', label: 'Menu service', x: 90, y: 130, kind: 'server' },
-		{ id: 'db', label: 'Postgres', sub: 'source of truth', x: 290, y: 130, kind: 'db' },
-		{ id: 'cdc', label: 'CDC', sub: 'Debezium', x: 470, y: 50, kind: 'plain' },
-		{ id: 'k', label: 'Kafka', x: 470, y: 210, kind: 'queue' },
-		{ id: 'es', label: 'Search index', sub: 'Elasticsearch', x: 610, y: 130, kind: 'cache', w: 120 },
+		{ id: 'app', label: 'Menu service', x: 80, y: 135, kind: 'server' },
+		{ id: 'db', label: 'Postgres', sub: 'source of truth', x: 290, y: 135, kind: 'db' },
+		{ id: 'cdc', label: 'CDC', sub: 'Debezium', x: 480, y: 50, kind: 'plain' },
+		{ id: 'k', label: 'Kafka', x: 480, y: 225, kind: 'queue' },
+		{ id: 'es', label: 'Search index', sub: 'Elasticsearch', x: 660, y: 135, kind: 'cache', w: 120 },
 	]}
 	edges={[['app', 'db'], ['db', 'cdc'], ['cdc', 'k'], ['k', 'es']]}
 	steps={[
 		{ caption: 'The menu service writes only to Postgres, in a normal transaction. It does not call the search index at all.', from: 'app', to: 'db', label: 'UPDATE item 77' },
-		{ caption: 'A CDC (change data capture) connector reads the database\'s replication log and turns every committed change into an event.', from: 'db', to: 'cdc', tone: 'amber', label: 'WAL: item 77 changed' },
+		{ caption: 'A CDC (change data capture) connector reads the database\'s replication log and turns every committed change into an event.', from: 'db', to: 'cdc', tone: 'amber', label: 'item 77 changed' },
 		{ caption: 'Events go to a Kafka topic, keyed by item ID so changes to one item stay in order.', from: 'cdc', to: 'k', tone: 'violet', label: 'ItemChanged 77' },
 		{ caption: 'An indexer consumes them and upserts the document. Within a second or two, search reflects the change. If the index is lost, replay or re-scan the DB to rebuild it.', from: 'k', to: 'es', tone: 'green', label: 'upsert doc 77' },
 	]}
@@ -105,7 +105,13 @@ We build this in the typeahead problem.
 
 ## Vector search (semantic search)
 
-Keyword search misses meaning: "something cheesy and spicy" doesn't contain "jalapeno cheese burst". **Vector search** turns text (or images) into **embeddings**, numeric vectors where similar meanings are close together, and finds <Term t="nearest-neighbour">nearest neighbours</Term> using approximate indexes like **HNSW**. Elasticsearch, OpenSearch and Postgres (<Term t="pgvector">pgvector</Term>) support it, as do dedicated vector databases. Production search increasingly combines both: **hybrid search** = keyword (BM25) + vector, merged and re-ranked.
+Keyword search misses meaning: "something cheesy and spicy" doesn't contain "jalapeno cheese burst". **Vector search** turns text (or images) into **embeddings**, numeric vectors where similar meanings are close together, and finds <Term t="nearest-neighbour">nearest neighbours</Term> using approximate indexes like **HNSW**. Elasticsearch, OpenSearch and Postgres (<Term t="pgvector">pgvector</Term>) support it, as do dedicated vector databases. Neither is enough alone. Vectors are weak on exact things like an order number, a product code or a rare name; keywords are weak on meaning. So production search usually combines both, called **hybrid search**:
+
+1. Run the keyword query and the vector query in parallel, and take the top 100 or so from each.
+2. **Merge the two lists.** Their scores aren't comparable, so merge by **position** instead: each item gets `1 / (60 + rank)` from every list it appears in, added up. This is called **reciprocal rank fusion** (RRF), and it's popular because there's nothing to tune.
+3. Optionally **re-rank** the top 50 with a slower, more accurate model.
+
+The same pipeline sits behind most "chat with your documents" features: the search results are handed to an <Term t="llm">LLM</Term> to write the answer (retrieval-augmented generation, or RAG). When such a system gives poor answers, look at the search step first.
 
 <Soundbite>
 "Postgres is the source of truth for menu items. <Term t="debezium">Debezium</Term> streams changes into Kafka, and an indexer keeps an Elasticsearch index up to date, so search is about a second behind writes, which is fine. Queries use a standard analyzer with stemming and synonyms, BM25 for text relevance, then a re-rank that boosts open, nearby, highly rated restaurants. Autocomplete uses edge n-grams plus a cache of popular prefixes."

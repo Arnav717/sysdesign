@@ -1,9 +1,9 @@
 ---
 title: Distributed transactions, sagas and the outbox
-description: How to keep several services or databases consistent when one business action touches all of them. Two-phase commit and its blocking flaw, sagas with compensation, and the transactional outbox, with an animated 2PC run.
+description: How to keep several services or databases consistent when one business action touches all of them. Two-phase commit and its blocking flaw, sagas with compensation, and the transactional outbox, with animated runs of all three.
 sidebar:
   order: 4
-minutes: 16
+minutes: 21
 difficulty: advanced
 priority: must-know
 companies: [Amazon, Uber, Swiggy, Flipkart, Razorpay, Stripe, Airbnb]
@@ -58,20 +58,46 @@ A **coordinator** asks every participant (each database involved) to prepare, th
 
 Run the second scenario: that wait is the flaw. Prepared participants **block**. Their locks stay until the coordinator recovers, so a stalled coordinator can freeze inventory and payments for everyone. 2PC is correct but slow and fragile, and it needs every participant to support it. Most cloud services and many NoSQL stores don't.
 
-Use 2PC inside one database cluster (<Term t="spanner">Spanner</Term>, <Term t="cockroachdb">CockroachDB</Term> do this internally) or where you control all participants. Across independent services, prefer a saga.
+Use 2PC inside one database cluster (<Term t="spanner">Spanner</Term>, <Term t="cockroachdb">CockroachDB</Term> do this internally) or where you control all participants. Those databases avoid the blocking problem: each participant, and the coordinator's decision, is stored by a [consensus group](/hld/distributed-systems/consensus-and-leaders/) of several machines, so one crash doesn't leave everyone waiting. Across independent services, prefer a saga.
 
 ## Sagas
 
 A **saga** is a sequence of local transactions. Each step commits right away. If a later step fails, the saga runs **<Term t="compensation">compensating actions</Term>** to undo the earlier steps. Like cancelling a trip: if the hotel is full after you've booked the flight, you cancel the flight.
 
-```text
-ReserveItems   → ok
-ChargeCard     → ok
-CreateDelivery → FAILS
-  compensate: RefundCard
-  compensate: ReleaseItems
-→ order marked CANCELLED
-```
+<FlowAnimation
+	client:visible
+	title="An order saga"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'o', label: 'Order saga', sub: 'orchestrator', x: 340, y: 60, kind: 'server' },
+		{ id: 'inv', label: 'Inventory', x: 110, y: 210, kind: 'db' },
+		{ id: 'pay', label: 'Payments', x: 340, y: 210, kind: 'db' },
+		{ id: 'del', label: 'Delivery', x: 570, y: 210, kind: 'db' },
+	]}
+	edges={[['o', 'inv'], ['o', 'pay'], ['o', 'del']]}
+	scenarios={[
+		{ name: 'Everything works', steps: [
+			{ caption: 'The order is saved as PENDING. Step 1: reserve the items. Inventory commits right away; no lock stays open.', from: 'o', to: 'inv', label: 'reserve', badges: { o: { text: 'PENDING', tone: 'amber' } } },
+			{ caption: 'Step 2: charge the card. Payments commits on its own.', from: 'o', to: 'pay', label: 'charge ₹480', badges: { o: { text: 'PENDING', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' } } },
+			{ caption: 'Step 3: create the delivery.', from: 'o', to: 'del', label: 'create', badges: { o: { text: 'PENDING', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' } } },
+			{ caption: 'All steps are done, so the order becomes CONFIRMED.', active: ['o'], tone: 'green', badges: { o: { text: 'CONFIRMED', tone: 'green' }, inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' }, del: { text: 'created', tone: 'green' } } },
+		] },
+		{ name: 'Delivery fails', steps: [
+			{ caption: 'Items are reserved and the card is charged. Both are already committed.', active: ['inv', 'pay'], badges: { o: { text: 'PENDING', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' } } },
+			{ caption: 'Delivery says no: nobody can deliver to this address.', from: 'del', to: 'o', label: 'failed', tone: 'red', badges: { inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' } } },
+			{ caption: 'There is nothing to roll back, so the saga undoes the steps in reverse order. First, a refund.', from: 'o', to: 'pay', label: 'refund ₹480', tone: 'amber', badges: { o: { text: 'UNDOING', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' } } },
+			{ caption: 'Then the items go back on the shelf.', from: 'o', to: 'inv', label: 'release', tone: 'amber', badges: { o: { text: 'UNDOING', tone: 'amber' }, pay: { text: 'refunded', tone: 'accent' } } },
+			{ caption: 'The order is CANCELLED. Compare with 2PC: at no point did one service hold a lock while waiting for another.', active: ['o'], badges: { o: { text: 'CANCELLED', tone: 'red' }, inv: { text: 'released', tone: 'accent' }, pay: { text: 'refunded', tone: 'accent' } } },
+		] },
+		{ name: 'Orchestrator crashes', steps: [
+			{ caption: 'The orchestrator writes its progress to its own database before each step, then asks for the charge.', from: 'o', to: 'pay', label: 'charge, key order-981', badges: { o: { text: 'step 2', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' } } },
+			{ caption: 'It crashes before the reply arrives. Did the charge happen? It does not know.', active: ['o'], tone: 'red', badges: { o: { text: 'CRASH', tone: 'red' }, inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' } } },
+			{ caption: 'After a restart it reads its saved state ("step 2 started") and sends the same request with the same key.', from: 'o', to: 'pay', label: 'charge, key order-981', tone: 'amber', badges: { o: { text: 'step 2', tone: 'amber' }, inv: { text: 'reserved', tone: 'green' } } },
+			{ caption: 'Payments has seen that key, so it returns the old result instead of charging twice. The saga carries on from there.', from: 'pay', to: 'o', label: 'already done', tone: 'green', badges: { inv: { text: 'reserved', tone: 'green' }, pay: { text: 'charged', tone: 'green' } } },
+		] },
+	]}
+/>
 
 Two styles:
 - **Choreography:** each service listens for events and reacts. Simple for two or three steps; hard to follow for ten.
@@ -81,11 +107,42 @@ The trade-off: during a saga, the system is **visibly inconsistent**. The custom
 
 Compensation is not a rollback. A refund is a new transaction; the card statement still shows the charge. Some actions can't be compensated at all (an email already sent), so put irreversible steps last.
 
+Sagas give you atomicity in the end, but no **isolation**: other requests can see the halfway state. Someone may see "out of stock" for an item whose reservation is about to be released. The usual answer is to make the halfway state explicit, with a `reserved` count separate from `sold`, and an expiry on reservations so an abandoned saga can't hold stock forever.
+
+If the steps are "check, then hold, then confirm", you may hear the name **TCC** (try, confirm, cancel): each service offers a temporary hold that is either confirmed or cancelled. It's how a card authorisation followed by a capture works.
+
 ## The transactional outbox
 
 A common bug: save the order in the database, then publish `OrderPlaced` to <Term t="kafka">Kafka</Term>. If the process crashes between the two, the order exists but nobody knows.
 
 The **<Term t="outbox">outbox</Term>** fixes it. Write the event into an `outbox` table **in the same local transaction** as the business change. A <Term t="relay">relay</Term> (a poller, or <Term t="cdc">CDC</Term> reading the database log) publishes the outbox rows and marks them sent. Delivery is at-least-once, so consumers must be idempotent (see [message queues](/hld/building-blocks/message-queues/)).
+
+<FlowAnimation
+	client:visible
+	title="Dual write vs outbox"
+	width={680}
+	height={260}
+	nodes={[
+		{ id: 's', label: 'Order service', x: 100, y: 130, kind: 'server', w: 130 },
+		{ id: 'db', label: 'Orders DB', sub: 'orders + outbox', x: 340, y: 60, kind: 'db', w: 140 },
+		{ id: 'r', label: 'Relay', sub: 'poller or CDC', x: 340, y: 210, kind: 'server' },
+		{ id: 'k', label: 'Kafka', x: 580, y: 130, kind: 'queue' },
+	]}
+	edges={[['s', 'db'], ['s', 'k'], ['db', 'r'], ['r', 'k']]}
+	scenarios={[
+		{ name: 'Dual write (broken)', steps: [
+			{ caption: 'The service saves the order. Committed.', from: 's', to: 'db', label: 'INSERT order 981', tone: 'green' },
+			{ caption: 'It crashes before publishing the event.', active: ['s'], tone: 'red', badges: { s: { text: 'CRASH', tone: 'red' }, db: { text: 'order 981', tone: 'green' } } },
+			{ caption: 'The order exists, but the kitchen, payments and delivery never hear about it. Publishing first only swaps the bug: an event for an order that was never saved.', active: ['k'], tone: 'red', badges: { db: { text: 'order 981', tone: 'green' }, k: { text: 'nothing', tone: 'red' } } },
+		] },
+		{ name: 'Outbox (safe)', steps: [
+			{ caption: 'One local transaction inserts the order AND an outbox row. Both are saved or neither is.', from: 's', to: 'db', label: 'order + event', tone: 'green' },
+			{ caption: 'The service can crash now. The event is already safe on disk.', active: ['s'], tone: 'amber', badges: { s: { text: 'CRASH', tone: 'red' }, db: { text: 'both saved', tone: 'green' } } },
+			{ caption: 'The relay picks up unsent outbox rows.', from: 'db', to: 'r', label: 'unsent rows', tone: 'amber' },
+			{ caption: 'It publishes them. If the relay crashes before marking a row as sent, it publishes that row again, so consumers must handle duplicates.', from: 'r', to: 'k', label: 'OrderPlaced 981', tone: 'green' },
+		] },
+	]}
+/>
 
 <Soundbite>
 "For the order I use a saga orchestrated with a state machine: reserve items, charge, create delivery. If delivery fails, it refunds and releases stock as compensations. Each step is idempotent, and the order sits in PENDING until the saga finishes. Events go out through a transactional outbox, so the database write and the event can't disagree. I avoid 2PC across these services, because a crashed coordinator would lock inventory and payments."
@@ -114,6 +171,8 @@ The **<Term t="outbox">outbox</Term>** fixes it. Write the event into an `outbox
 		{ q: 'What is the main weakness of two-phase commit?', options: ['It is slower to write a log', 'Prepared participants block and hold locks if the coordinator crashes', 'It cannot commit more than two databases', 'It needs a GPU'], answer: 1, explain: 'Participants that voted yes must wait for the decision, holding locks, so a coordinator failure can stall them.' },
 		{ q: 'In a saga, a step after payment fails. What happens?', options: ['The database rolls back everything automatically', 'Compensating actions undo the earlier completed steps', 'The saga retries forever', 'Nothing; the order stays confirmed'], answer: 1, explain: 'Each step committed on its own, so completed steps are undone by compensations such as refunds and stock release.' },
 		{ q: 'Why write the event to an outbox table in the same transaction as the business change?', options: ['It is faster', 'So the change and the event cannot disagree if the process crashes between them', 'To encrypt events', 'Kafka requires it'], answer: 1, explain: 'One local transaction commits both or neither; a relay then publishes the outbox rows.' },
+		{ q: 'Your saga has four steps: reserve stock, charge the card, email the receipt, book the courier. What is wrong with the order?', options: ['Nothing', 'The email cannot be undone, so it should come after every step that can fail', 'The charge must come first', 'Sagas allow only three steps'], answer: 1, explain: 'If the courier step fails you can refund and release stock, but you cannot unsend an email. Put irreversible steps last.' },
+		{ q: 'Which guarantee do you give up by moving from one database transaction to a saga?', options: ['Durability', 'Isolation: others can see the halfway state', 'Atomicity, forever', 'Nothing'], answer: 1, explain: 'Each step commits on its own, so other requests can see it before the whole flow finishes. PENDING states and explicit reservations make that safe.' },
 	]}
 />
 

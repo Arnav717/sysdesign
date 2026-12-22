@@ -3,7 +3,7 @@ title: Consistent hashing
 description: How to spread keys across servers so that adding or removing a server moves as few keys as possible. Includes an interactive 3D hash ring.
 sidebar:
   order: 7
-minutes: 16
+minutes: 17
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Microsoft, Uber, Atlassian, Discord]
@@ -19,7 +19,7 @@ import Term from '../../../../components/lesson/Term.astro';
 
 When data or traffic is too big for one machine, you split it across many. Each key (a user ID, a cache key, a file name) must go to exactly one server, and every client must agree **which** one, without asking a central directory every time.
 
-**<Term t="consistent-hashing">Consistent hashing</Term>** is a way to do that so that when servers are **added or removed**, only a **small fraction** of keys have to move. It's used in distributed caches, databases like <Term t="cassandra">Cassandra</Term> and <Term t="dynamodb">DynamoDB</Term>, <Term t="load-balancer">load balancers</Term> and <Term t="cdn">CDNs</Term>.
+**<Term t="consistent-hashing">Consistent hashing</Term>** is a way to do that so that when servers are **added or removed**, only a **small fraction** of keys have to move. It's used in distributed caches, databases like <Term t="cassandra">Cassandra</Term>, <Term t="load-balancer">load balancers</Term> and <Term t="cdn">CDNs</Term>.
 
 ## The simple way, and why it breaks
 
@@ -89,11 +89,13 @@ Give each physical server **many points** on the ring, for example 100–200, by
 
 Switch the demo to **16** virtual nodes and look at the load bars:
 
-- **Load evens out.** With many small slices per server, the randomness averages out. (With 100+ vnodes per server, load is usually within a few percent of ideal.)
+- **Load evens out.** With many small slices per server, the randomness averages out. (With 10 servers, the busiest one carries about **3×** its fair share with 1 vnode each, about **1.4×** with 16, and about **1.15×** with 100.)
 - **When a server dies, its load spreads across all the others**, because its many small slices each fall to a different neighbour. No cascade.
 - **Different-sized machines are easy:** give a server with twice the RAM twice as many vnodes. It gets about twice the keys.
 
 The cost: a bigger lookup table (servers × vnodes entries), which is still tiny: 100 servers × 200 vnodes = 20,000 entries.
+
+For a **database** there's a second cost. With many vnodes, each server shares data with almost every other server, so if any two machines fail together, some keys have probably lost two copies. That's why Cassandra lowered its default from 256 vnodes to **16** in version 4, and picks their positions carefully instead of randomly. For a cache, where losing a key only means a miss, 100–200 random vnodes are fine.
 
 ## How lookup works in code
 
@@ -201,7 +203,7 @@ Note that the hash must be **the same on every machine**. Don't use a language's
 
 ## Replication on the ring
 
-Databases like **Cassandra** and **DynamoDB** also use the ring to decide where **copies** go. With a <Term t="replication">replication</Term> factor of 3 (3 copies of everything), a key is stored on the first server clockwise **and the next 2 distinct physical servers** after it. That list is called the key's **preference list**.
+Databases like **Cassandra** also use the ring to decide where **copies** go. With a <Term t="replication">replication</Term> factor of 3 (3 copies of everything), a key is stored on the first server clockwise **and the next 2 distinct physical servers** after it. That list is called the key's **preference list**.
 
 With vnodes, you skip positions that belong to a server already in the list, so the 3 copies always land on 3 different machines (and ideally in 3 different racks or <Term t="availability-zone">zones</Term>, so one power failure can't take out all copies).
 
@@ -211,7 +213,7 @@ When a server dies, its keys are still on 2 other servers, so reads keep working
 
 | System | How it uses consistent hashing |
 |---|---|
-| **Amazon Dynamo / DynamoDB** | Partitions and replicates data on a ring with virtual nodes (the 2007 Dynamo paper made the technique famous) |
+| **Amazon Dynamo** (2007) | Partitions and replicates data on a ring with virtual nodes. The paper made the technique famous. (Today's DynamoDB service also hashes keys, but looks up the partition in a routing table instead of walking a ring) |
 | **Apache Cassandra** | Token ring; each node owns token ranges (vnodes) |
 | **<Term t="memcached">Memcached</Term> clients** | "Ketama" hashing in client libraries picks which cache server holds a key |
 | **Discord, many chat systems** | Route all messages for a channel/guild to the same server |
@@ -225,6 +227,7 @@ When a server dies, its keys are still on 2 other servers, so reads keep working
 | **Consistent hashing (ring + vnodes)** | First server clockwise | General purpose; supports replication on the ring |
 | **Rendezvous (highest random weight) hashing** | For each key, score every server with `hash(key, server)`; pick the highest | Simple, perfectly even, no ring to keep. But a lookup costs O(N) servers, so it fits small server counts. |
 | **Jump consistent hash** | A tiny math function maps key → bucket 0…N−1 with minimal movement | Very fast and even, no memory. But servers must be numbered, and you can only add or remove at the **end**. |
+| **Bounded loads** | A normal ring, but a server already holding more than, say, 1.25× the average is skipped and the key goes to the next one | Load balancers, where one busy key shouldn't sink a server. Available in Envoy and HAProxy. |
 | **Fixed hash slots** (Redis Cluster) | Keys hash into 16,384 fixed slots; a table maps slots to nodes | Moving data = reassigning slots. Very explicit control. |
 
 You don't need all of these in an interview. Know the ring with vnodes deeply, and be able to name one alternative.
@@ -248,7 +251,7 @@ Likely follow-ups:
 		{ q: "Why not just use `hash(key) % N`?", a: "Changing N remaps almost **every** key, so adding one cache node empties the whole cache. Consistent hashing moves only about **1/N** of keys." },
 		{ q: "Why do we need virtual nodes?", a: "With few points on the ring, servers own **uneven arcs** and one server's failure dumps its whole range on a single neighbour. Many virtual nodes per server even out load and spread a failed node's keys across all others." },
 		{ q: "How do you give a bigger machine more load?", a: "Give it **more virtual nodes**, proportional to its capacity." },
-		{ q: "Where is consistent hashing used in practice?", a: "Dynamo-style stores (Cassandra, DynamoDB) to place partitions and replicas, client-side sharding for Memcached, and some load balancers for sticky routing (Maglev, Envoy's ring hash)." },
+		{ q: "Where is consistent hashing used in practice?", a: "Dynamo-style stores (Cassandra, Riak) to place partitions and replicas, client-side sharding for Memcached, and some load balancers for sticky routing (Maglev, Envoy's ring hash)." },
 	]}
 />
 
@@ -276,7 +279,7 @@ Likely follow-ups:
 - `hash(key) % N` remaps **almost all keys** when N changes. That causes cache miss storms and huge data moves.
 - Consistent hashing puts servers and keys on a **ring**. A key belongs to the **first server clockwise**.
 - Adding or removing a server moves only **~1/N** of keys.
-- **Virtual nodes** (100–200 per server) even out load, spread failures, and support different-sized machines.
+- **Virtual nodes** (100–200 per server for caches, fewer for databases) even out load, spread failures, and support different-sized machines.
 - Lookup = **binary search** over sorted positions, O(log V).
 - Used by **Dynamo, Cassandra, Memcached clients, load balancers, CDNs**. Alternatives: rendezvous hashing, jump hash, fixed hash slots (Redis Cluster).
 - It balances **keys**, not a single **hot key**.

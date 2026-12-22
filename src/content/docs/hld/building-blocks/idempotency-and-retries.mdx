@@ -49,7 +49,7 @@ The client generates a unique ID **for the action** (not for the attempt) and se
 	nodes={[
 		{ id: 'app', label: 'Mobile app', x: 90, y: 130, kind: 'client' },
 		{ id: 'api', label: 'Payments API', x: 340, y: 130, kind: 'server' },
-		{ id: 'db', label: 'Idempotency store', sub: 'key → result', x: 580, y: 60, kind: 'db', w: 150 },
+		{ id: 'db', label: 'Idempotency store', sub: 'key → result', x: 580, y: 60, kind: 'db', w: 170 },
 		{ id: 'bank', label: 'Bank / PSP', x: 580, y: 210, kind: 'plain' },
 	]}
 	edges={[['app', 'api'], ['api', 'db'], ['api', 'bank']]}
@@ -71,7 +71,7 @@ Implementation details interviewers probe:
 - **Handle "in progress":** if a retry arrives while the first attempt is still running, return `409 Conflict` or wait, but don't start a second charge.
 - **Store the response**, not just "seen", so the retry gets the same answer (same payment ID).
 - **Check the request matches:** same key with a different amount is a client bug; reject it.
-- **Expire keys** after a reasonable time (Stripe keeps them about 24 hours).
+- **Expire keys** after a reasonable time (Stripe keeps them at least 24 hours in its v1 API, and 30 days in v2).
 - **Keep the key and the <Term t="side-effect">side effect</Term> consistent:** ideally in the same database transaction. When the side effect is external (the bank), pass the key **downstream** too, so the bank deduplicates as well.
 
 The same idea works for **message consumers**: use the event's ID as the key, so a redelivered message is skipped ([message queues](/hld/building-blocks/message-queues/)).
@@ -109,7 +109,7 @@ Now retries spread out evenly over time instead of arriving in spikes.
 
 ### Retry storms
 
-Retries multiply. If each of 4 layers (app → gateway → service → DB client) retries 3 times, one failing call can become **3⁴ = 81** calls at the bottom, exactly when the bottom is already struggling. Rules:
+Retries multiply. If each of 4 layers (app → gateway → service → DB client) makes up to 3 attempts, one failing call can become **3⁴ = 81** calls at the bottom, exactly when the bottom is already struggling. Rules:
 
 - **Retry at one layer**, usually the one closest to the caller or the edge.
 - Use a **retry budget:** retries may add at most ~10% extra load; beyond that, fail fast.
@@ -181,7 +181,7 @@ Libraries: <Term t="resilience-libs">Resilience4j (Java), Polly (.NET)</Term>, a
 		{ q: 'The app times out on a payment request and retries. How does the server avoid charging twice?', options: ['It checks the amount', 'The client resends the same idempotency key; the server finds the stored result and returns it instead of charging again', 'It waits 5 seconds', 'It uses a circuit breaker'], answer: 1, explain: 'The key identifies the action. A stored result for that key means the work was already done.' },
 		{ q: '10,000 clients fail at the same moment and retry with backoff 100 ms, 200 ms, 400 ms… What goes wrong, and what fixes it?', options: ['Nothing', 'Their retries arrive in synchronized waves; add random jitter', 'Backoff is too slow; retry immediately', 'Use a bigger database'], answer: 1, explain: 'Identical schedules make retries arrive together. Jitter spreads them out.' },
 		{ q: 'A dependency is completely down. What does an open circuit breaker do?', options: ['Retries faster', 'Fails calls immediately (often with a fallback) without calling the dependency, then tests it again after a cool-down', 'Queues calls until it returns', 'Restarts the dependency'], answer: 1, explain: 'Failing fast frees resources and gives the dependency room to recover. Half-open trials decide when to close again.' },
-		{ q: 'Four layers each retry 3 times. Worst case, how many calls can one user request cause at the bottom layer?', options: ['4', '12', '81', '3'], answer: 2, explain: '3 × 3 × 3 × 3 = 81. That\'s why you retry at one layer only, with a retry budget.' },
+		{ q: 'Four layers each make up to 3 attempts. Worst case, how many calls can one user request cause at the bottom layer?', options: ['4', '12', '81', '3'], answer: 2, explain: '3 × 3 × 3 × 3 = 81. That\'s why you retry at one layer only, with a retry budget.' },
 	]}
 />
 

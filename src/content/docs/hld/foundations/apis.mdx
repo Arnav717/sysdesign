@@ -102,7 +102,7 @@ query {
 
 - **No over-fetching** (fields you don't need) or **under-fetching** (needing 3 calls for one screen). Great for mobile apps with many different screens.
 - Harder to **<Term t="cache">cache</Term>** with plain HTTP caches and <Term t="cdn">CDNs</Term>: they cache by URL, and every GraphQL request goes to the same `POST /graphql`.
-- Easy to write **expensive queries** by accident. Each field is filled by a small function called a <Term t="resolver">resolver</Term>, and nested fields can trigger the **<Term t="n-plus-1">N+1 problem</Term>**: 1 database query for the orders, then 1 more query per order for its items. You need batching (e.g. <Term t="dataloader">DataLoader</Term>), query cost limits and depth limits.
+- Easy to write **expensive queries** by accident. Each field is filled by a small function called a <Term t="graphql-resolver">resolver</Term>, and nested fields can trigger the **<Term t="n-plus-1">N+1 problem</Term>**: 1 database query for the orders, then 1 more query per order for its items. You need batching (e.g. <Term t="dataloader">DataLoader</Term>), query cost limits and depth limits.
 
 ## Which one?
 
@@ -171,6 +171,8 @@ HTTP is **request/response**: the client asks, the server answers. But chat mess
 | Good for | Rare changes (build status) | Fallback when others are blocked | **Feeds, notifications, live dashboards, LLM streaming** | **Chat, games, collaborative editing, live location** |
 
 The quick rule: **if only the server sends, use SSE; if both sides send often, use WebSockets.** Both keep one connection open for a long time, sending small messages (<Term t="frame">frames</Term> or events) through it instead of making a new request for each update.
+
+One browser detail worth knowing: over HTTP/1.1 a browser opens only about **6 connections per site**, and every open SSE stream holds one. A user with seven tabs open gets stuck. Serve SSE over **HTTP/2 or HTTP/3**, where many streams share one connection.
 
 ### Scaling persistent connections
 

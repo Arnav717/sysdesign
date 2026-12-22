@@ -18,7 +18,7 @@ import Term from '../../../../components/lesson/Term.astro';
 
 Instagram photos, YouTube videos, Dropbox files, restaurant menu PDFs, chat attachments: these are **<Term t="blob">blobs</Term>** (binary large objects). They're big (KBs to GBs), written once, read many times, and almost never edited in place.
 
-They don't belong in your database. Put a 20 MB video in a Postgres row and every backup, replica and query that touches that table now drags it along. Instead, blobs go to **<Term t="object-storage">object storage</Term>** (<Term t="s3">Amazon S3</Term>, <Term t="object-stores">Google Cloud Storage, Azure Blob Storage, Cloudflare R2, or MinIO</Term> when self-hosted), and the database keeps only **<Term t="metadata">metadata</Term>**: who owns it, its size, and its key. Think of a cloakroom: the bulky coats go on the racks, and you keep only a small ticket that says where yours is.
+They don't belong in your database. Put a 20 MB video in a Postgres row and every backup, replica and query that touches that table now drags it along. Instead, blobs go to **<Term t="object-storage">object storage</Term>** (<Term t="s3">Amazon S3</Term>, <Term t="object-stores">Google Cloud Storage, Azure Blob Storage, Cloudflare R2, or Ceph and Garage</Term> when self-hosted), and the database keeps only **<Term t="metadata">metadata</Term>**: who owns it, its size, and its key. Think of a cloakroom: the bulky coats go on the racks, and you keep only a small ticket that says where yours is.
 
 ```text
 photos table (Postgres)                         object storage
@@ -32,7 +32,10 @@ p_9182  u_42    photos/u_42/p_9182.jpg  2.4 MB   photos/u_42/p_9182.jpg → ▓�
 - **Whole-object operations:** `PUT` (upload), `GET` (download, also byte ranges), `DELETE`, `LIST` by prefix. No editing the middle of an object; you overwrite it.
 - **Huge and cheap:** effectively unlimited capacity, priced per GB-month plus requests and <Term t="egress">egress</Term>.
 - **Durable:** S3 is designed for 99.999999999% ("eleven nines") durability, by storing data across several data centers with **<Term t="replication">replication</Term>** or **<Term t="erasure-coding">erasure coding</Term>** (splitting data into chunks plus parity chunks, so lost pieces can be rebuilt, using far less space than three full copies).
-- **Not a filesystem:** higher latency per request (tens of ms), and no locks or appends. Fine for blobs, wrong for a database.
+- **Not a filesystem:** higher latency per request (tens of ms), and you can't edit the middle of an object. Fine for blobs, wrong for a database.
+- **Strongly consistent:** in S3, once a `PUT` succeeds, the next `GET` or `LIST` sees it. (Before December 2020 it didn't, so older articles warn about stale reads.)
+- **Conditional writes:** `PUT` with `If-None-Match: *` succeeds only if the key doesn't exist yet, and `If-Match: <etag>` only if nobody changed the object since you read it. That's optimistic locking for files, and it lets several writers share a bucket safely.
+- **Size limit:** one S3 object can be up to **50 TB** (raised from 5 TB in December 2025), uploaded in parts.
 
 ## Uploading: don't proxy bytes through your servers
 

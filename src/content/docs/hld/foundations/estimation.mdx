@@ -57,9 +57,9 @@ Memorise this table. **1M per day ≈ 10 per second.** Everything else scales fr
 | MB | 10⁶ | A photo, a minute of MP3 audio |
 | GB | 10⁹ | A movie in low quality |
 | TB | 10¹² | A large single-server database |
+| PB | 10¹⁵ | Big company territory: many machines |
 
 A **byte** is one character of plain text. Everything else is just "a thousand of the previous one".
-| PB | 10¹⁵ | Big company territory: many machines |
 
 Useful object sizes to assume:
 
@@ -110,8 +110,9 @@ Assume: **200M <Term t="dau">daily active users</Term>**, each posts **2 tweets*
 200M × 2 = 400M tweets/day → 400M ÷ 10⁵ = **4,000 writes/sec**. Peak (×3) ≈ **12,000/sec**.
 
 **Reads:**
-4,000 × 100 = **400,000 reads/sec**. Peak ≈ **1.2M/sec**.
-→ *Decision:* no single database can serve that. **Heavy caching is a must**, and timelines should be pre-computed (built ahead of time, so reading one is a single fast lookup).
+4,000 × 100 = **400,000 tweets read/sec**. Peak ≈ **1.2M/sec**.
+That counts *tweets*, not requests. The app loads about 20 tweets at a time, so it's **20,000 timeline requests/sec**, peak ≈ **60,000/sec**. Use the request number to count app servers, and the tweet number to judge the load on storage.
+→ *Decision:* no single database can look up 400,000 rows per second for this. **Heavy caching is a must**, and timelines should be pre-computed (built ahead of time, so reading one is a single fast lookup).
 
 **Storage:**
 400M × 1 KB = 400 GB/day. × 365 ≈ 146 TB/year. × 5 years ≈ 730 TB. × 3 copies ≈ **~2 PB**.
@@ -144,7 +145,7 @@ Things to notice while you play:
 5. **Keep it to 2–3 minutes.** Some interviewers say "skip it." That's fine, move on.
 
 <Soundbite>
-"Let me do some quick math. 200 million daily users posting twice a day is 400 million writes, divided by about 100,000 seconds is 4,000 writes per second. At 100 reads per write, that's 400,000 reads per second, so we definitely need a caching layer in front of the database. Storage is about 400 GB a day, roughly 2 petabytes over 5 years with replication, so we'll need to shard."
+"Let me do some quick math. 200 million daily users posting twice a day is 400 million writes, divided by about 100,000 seconds is 4,000 writes per second. At 100 reads per write, that's 400,000 tweets read per second, or about 20,000 timeline requests at 20 tweets each, so we definitely need a caching layer in front of the database. Storage is about 400 GB a day, roughly 2 petabytes over 5 years with replication, so we'll need to shard."
 </Soundbite>
 
 <FollowUps
@@ -161,6 +162,7 @@ Things to notice while you play:
 :::caution[Watch out]
 - **Doing exact arithmetic.** It wastes time and looks like you don't know what matters.
 - **Numbers with no decision.** "So that's 4,000 QPS." *…and?*
+- **Mixing up items and requests.** One request that returns 20 tweets is one request, but 20 tweets of data. Say which one you're counting.
 - **Forgetting peak traffic.** Systems must survive the peak, not the average.
 - **Forgetting replication** in storage. Data is usually stored 3 times.
 - **Mixing bits and bytes.** Network speeds are often in bits (Gbps = billions of bits per second); storage in bytes. 1 byte = 8 bits, so a 10 Gbps link moves about 1.25 GB per second.

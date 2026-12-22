@@ -3,13 +3,14 @@ title: Sharding
 description: Splitting one big dataset across many machines. Partition keys, range vs hash vs directory sharding, hot spots and celebrity keys, cross-shard queries, secondary indexes, and resharding.
 sidebar:
   order: 6
-minutes: 12
+minutes: 15
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Meta, Uber, Discord, Flipkart, Razorpay]
 ---
 
 import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import ShardSim from '../../../../components/viz/ShardSim.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -107,6 +108,18 @@ Step through each:
 ### Compound keys
 
 Many stores let you combine a **partition key** with a **<Term t="clustering-key">sort key</Term>** (Cassandra: partition key + clustering columns; DynamoDB: partition key + sort key). `(conversation_id, message_time)` puts each conversation on one shard **and** keeps its messages sorted by time, so "last 50 messages" is one fast read.
+
+### Try it: pick a key
+
+The same 2,000 orders arrive under each partition key. Compare how evenly they land, and how many shards a "my orders" page has to ask.
+
+<ShardSim client:visible />
+
+What to notice:
+
+- **`created_at`** and **`country`** fail in the same way: one shard takes most of the work, and adding shards doesn't help.
+- **`seller_id`** is a perfectly good key until one seller goes viral. Hashing spreads *keys*; it can't split the traffic of one key.
+- **Salting** fixes the writes and makes that seller's reads more expensive. That's the trade.
 
 ## Hot spots
 

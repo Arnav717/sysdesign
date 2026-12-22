@@ -3,7 +3,7 @@ title: Load balancing
 description: How traffic is spread across many servers. L4 vs L7, algorithms (round robin, least connections, hashing), health checks, sticky sessions, and a live simulator with a slow server.
 sidebar:
   order: 1
-minutes: 14
+minutes: 17
 difficulty: beginner
 priority: must-know
 companies: [Amazon, Google, Microsoft, Meta, Uber, Flipkart, Swiggy]
@@ -11,6 +11,7 @@ companies: [Amazon, Google, Microsoft, Meta, Uber, Flipkart, Swiggy]
 
 import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
 import LoadBalancerSim from '../../../../components/viz/LoadBalancerSim.tsx';
+import AvailabilityCalc from '../../../../components/viz/AvailabilityCalc.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -37,19 +38,20 @@ Load balancers appear at several layers of a real system:
 	width={680}
 	height={260}
 	nodes={[
-		{ id: 'u', label: 'Users', x: 70, y: 130, kind: 'client' },
-		{ id: 'dns', label: 'GeoDNS', x: 200, y: 130, kind: 'plain', w: 100 },
-		{ id: 'lb', label: 'Load balancer', sub: 'region', x: 350, y: 130, kind: 'lb' },
+		{ id: 'u', label: 'Users', x: 80, y: 70, kind: 'client' },
+		{ id: 'dns', label: 'GeoDNS', x: 80, y: 210, kind: 'plain' },
+		{ id: 'lb', label: 'Load balancer', sub: 'Mumbai', x: 310, y: 130, kind: 'lb', w: 130 },
 		{ id: 'a1', label: 'API server', x: 520, y: 50, kind: 'server' },
 		{ id: 'a2', label: 'API server', x: 520, y: 130, kind: 'server' },
 		{ id: 'a3', label: 'API server', x: 520, y: 210, kind: 'server' },
 	]}
-	edges={[['u', 'dns'], ['dns', 'lb'], ['lb', 'a1'], ['lb', 'a2'], ['lb', 'a3']]}
+	edges={[['u', 'dns'], ['u', 'lb'], ['lb', 'a1'], ['lb', 'a2'], ['lb', 'a3']]}
 	steps={[
-		{ caption: 'DNS picks a region: users in India get the Mumbai load balancer, users in Europe get Frankfurt.', from: 'u', to: 'dns', label: 'api.example.com?' },
-		{ caption: 'The request reaches that region\'s load balancer.', from: 'dns', to: 'lb', label: 'GET /feed' },
+		{ caption: 'First, the phone asks DNS for the address of api.example.com.', from: 'u', to: 'dns', label: 'api.example.com?' },
+		{ caption: 'GeoDNS answers with a nearby region: users in India get the Mumbai load balancer\'s IP, users in Europe get Frankfurt\'s. DNS only gives directions; the request never passes through it.', from: 'dns', to: 'u', label: 'Mumbai IP', tone: 'amber' },
+		{ caption: 'The phone connects to that load balancer directly.', from: 'u', to: 'lb', label: 'GET /feed' },
 		{ caption: 'The load balancer picks one healthy API server.', from: 'lb', to: 'a2', label: 'GET /feed' },
-		{ caption: 'Inside the backend, the same idea repeats: API servers call other services and databases through their own load balancers or client-side balancing.', from: 'a2', to: 'a2', label: 'calls more services' },
+		{ caption: 'Inside the backend, the same idea repeats: API servers call other services and databases through their own load balancers or client-side balancing.', active: ['a1', 'a2', 'a3'] },
 	]}
 />
 
@@ -87,7 +89,7 @@ The load balancer needs a rule for picking a server. Some rules ignore how busy 
 
 ### Try it: one slow server
 
-All three balancers below get **exactly the same requests**. Server C has a problem (a <Term t="noisy-neighbour">noisy neighbour</Term>, a long <Term t="gc-pause">GC pause</Term>, a bad disk), so it takes 3× longer per request. Press Play.
+All four balancers below get **exactly the same requests**. Server C has a problem (a <Term t="noisy-neighbour">noisy neighbour</Term>, a long <Term t="gc-pause">GC pause</Term>, a bad disk), so it takes 3× longer per request. Press Play.
 
 <LoadBalancerSim client:visible />
 
@@ -95,8 +97,9 @@ What to notice:
 
 - **Round robin** keeps sending C its full third of the traffic. C's queue grows without limit, and every request unlucky enough to land there waits longer and longer. The **average** looks okay-ish for a while, then keeps climbing.
 - **Random** does the same thing, just less evenly.
+- **Two choices** looks at just two random servers and takes the shorter queue. That small peek removes most of the problem. It's popular when many load balancers run side by side, because none of them needs a full, up-to-date picture.
 - **Least connections** notices C is backed up and sends it less. Response time stays flat.
-- Turn the slow server **off**: all three behave the same. Algorithms only matter when servers or requests are **uneven**, which in real life is always.
+- Turn the slow server **off**: all four behave almost the same. Algorithms only matter when servers or requests are **uneven**, which in real life is always.
 - Turn traffic to **high** with C slow: even least connections falls behind, because total capacity is now below demand. No algorithm fixes **not enough servers**. That's a job for <Term t="autoscaling">autoscaling</Term> (covered below).
 
 ## Health checks
@@ -129,6 +132,14 @@ If everything goes through one load balancer and it dies, the whole site is down
 - **Active-passive pair:** two load balancers share a <Term t="virtual-ip">virtual IP</Term>. If the active one dies, the standby takes over the IP within seconds.
 - **Active-active:** several load balancers behind DNS (multiple A records) or **<Term t="anycast">anycast</Term>** (the same IP announced from many locations; the network routes users to the nearest).
 - **Managed load balancers** (AWS ALB/NLB, Google Cloud LB) already do this for you. In an interview, saying "a managed L7 load balancer, which is itself replicated across zones" is enough.
+
+### Try it: what redundancy buys
+
+Two rules explain most availability numbers. Parts a request **needs in a row** multiply, so every extra part makes the path a little less reliable. **Copies** of the same part cover for each other, so the part fails only when all copies fail together. Add a second app server and see how much downtime disappears.
+
+<AvailabilityCalc client:visible />
+
+Fix the weakest part first. Once the app servers are doubled, adding a third barely moves the total, because the database is now the limit.
 
 ## Autoscaling
 

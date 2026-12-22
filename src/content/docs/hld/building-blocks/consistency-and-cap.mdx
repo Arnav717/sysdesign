@@ -53,36 +53,38 @@ Step through it:
 
 <FlowAnimation
 	client:visible
-	title="A partition splits two replicas"
+	title="Delhi is cut off from the other replicas"
 	width={680}
 	height={260}
 	nodes={[
-		{ id: 'u1', label: 'User in Mumbai', x: 90, y: 60, kind: 'client', w: 130 },
-		{ id: 'u2', label: 'User in Delhi', x: 90, y: 200, kind: 'client', w: 130 },
-		{ id: 'a', label: 'Replica A', sub: 'Mumbai', x: 400, y: 60, kind: 'db' },
-		{ id: 'b', label: 'Replica B', sub: 'Delhi', x: 400, y: 200, kind: 'db' },
+		{ id: 'u1', label: 'User in Mumbai', x: 90, y: 60, kind: 'client', w: 146 },
+		{ id: 'u2', label: 'User in Delhi', x: 90, y: 200, kind: 'client', w: 146 },
+		{ id: 'a', label: 'Replica A', sub: 'Mumbai', x: 350, y: 60, kind: 'db' },
+		{ id: 'c', label: 'Replica C', sub: 'Hyderabad', x: 590, y: 60, kind: 'db' },
+		{ id: 'b', label: 'Replica B', sub: 'Delhi', x: 350, y: 200, kind: 'db' },
 	]}
-	edges={[['u1', 'a'], ['u2', 'b'], ['a', 'b']]}
+	edges={[['u1', 'a'], ['u2', 'b'], ['a', 'b'], ['a', 'c'], ['c', 'b']]}
 	scenarios={[
 		{ name: 'Choose consistency (CP)', steps: [
-			{ caption: 'The link between the replicas breaks. They can no longer sync.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { a: { text: 'PARTITIONED', tone: 'red' }, b: { text: 'PARTITIONED', tone: 'red' } } },
-			{ caption: 'The Mumbai user books the last seat on Replica A.', from: 'u1', to: 'a', label: 'book seat 12A' },
-			{ caption: 'A cannot confirm that B agrees, so a CP system refuses (or A, holding the majority, accepts and B stops serving).', from: 'a', to: 'u1', tone: 'amber', label: 'error / wait' },
-			{ caption: 'The Delhi user reads from B. B is cut off from the majority, so it refuses rather than risk showing old data.', from: 'u2', to: 'b', label: 'is 12A free?' },
-			{ caption: 'Result: some users get errors, but nobody ever sees wrong data, and the seat is never double-booked.', from: 'b', to: 'u2', tone: 'red', label: '503 unavailable' },
+			{ caption: 'Delhi loses its network link. A and C can still talk to each other; B is alone.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { b: { text: 'CUT OFF', tone: 'red' } } },
+			{ caption: 'The Mumbai user books the last seat on Replica A.', from: 'u1', to: 'a', label: 'book seat 12A', badges: { b: { text: 'CUT OFF', tone: 'red' } } },
+			{ caption: 'A saves it on C as well. Two of three replicas have it: a majority, so the booking is confirmed.', from: 'a', to: 'c', tone: 'green', label: 'seat 12A', badges: { b: { text: 'CUT OFF', tone: 'red' } } },
+			{ caption: 'The Delhi user asks B about the same seat. B cannot reach a majority, so it does not know whether its copy is current.', from: 'u2', to: 'b', label: 'is 12A free?', badges: { b: { text: 'CUT OFF', tone: 'red' } } },
+			{ caption: 'B refuses rather than risk a wrong answer. Users on the cut-off side get errors, but the seat is never double-booked.', from: 'b', to: 'u2', tone: 'red', label: '503 unavailable' },
 		] },
 		{ name: 'Choose availability (AP)', steps: [
-			{ caption: 'The link between the replicas breaks.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { a: { text: 'PARTITIONED', tone: 'red' }, b: { text: 'PARTITIONED', tone: 'red' } } },
+			{ caption: 'The same break: Delhi is cut off.', from: 'a', to: 'b', tone: 'red', label: 'sync ✕', badges: { b: { text: 'CUT OFF', tone: 'red' } } },
 			{ caption: 'Mumbai user posts a comment on Replica A. A accepts it immediately.', from: 'u1', to: 'a', label: 'post comment' },
 			{ caption: 'OK! The system stays available.', from: 'a', to: 'u1', tone: 'green', label: 'OK' },
 			{ caption: 'Delhi user reads from B. B answers right away, without the new comment: a stale read.', from: 'u2', to: 'b', label: 'GET comments' },
-			{ caption: 'When the link heals, the replicas sync and converge (eventual consistency). Any conflicting writes must be merged.', from: 'b', to: 'u2', tone: 'amber', label: 'old list' },
+			{ caption: 'The Delhi user sees a list that is slightly out of date, but the page works.', from: 'b', to: 'u2', tone: 'amber', label: 'old list' },
+			{ caption: 'When the link heals, the replicas sync and end up the same (eventual consistency). If both sides changed the same thing, the conflict must be merged.', from: 'a', to: 'b', tone: 'green', label: 'sync' },
 		] },
 	]}
 />
 
 - **CP systems** (prefer consistency): refuse or delay some requests during a partition. Examples: <Term t="etcd-zk">etcd, ZooKeeper</Term>, <Term t="spanner">Spanner</Term>, HBase, a single-leader SQL database (writes stop until failover), MongoDB with majority writes.
-- **AP systems** (prefer availability): keep answering, possibly with <Term t="stale">stale</Term> data, and reconcile later. Examples: <Term t="cassandra">Cassandra</Term>, <Term t="dynamodb">DynamoDB</Term> (default reads), Riak, DNS, CouchDB.
+- **AP systems** (prefer availability): keep answering, possibly with <Term t="stale">stale</Term> data, and reconcile later. Examples: <Term t="cassandra">Cassandra</Term>, <Term t="dynamodb">DynamoDB</Term> global tables (default mode), Riak, DNS, CouchDB.
 
 Many databases are **tunable**, so it's more useful to say which behaviour you configure for each feature than to label the product.
 
@@ -96,9 +98,12 @@ Even with a healthy network, strong consistency means waiting for replicas to ag
 
 | System | During a partition | Normally | Shorthand |
 |---|---|---|---|
-| Cassandra, DynamoDB (default) | Availability | Low latency | **PA/EL** |
+| Cassandra, DynamoDB global tables (default mode) | Availability | Low latency | **PA/EL** |
 | Spanner, etcd, ZooKeeper | Consistency | Consistency (pays latency) | **PC/EC** |
-| <Term t="mongodb">MongoDB</Term> (typical config) | Consistency | Latency (reads can hit <Term t="secondaries">secondaries</Term>) | PC/EL |
+| <Term t="mongodb">MongoDB</Term> (defaults: majority writes, reads from the primary) | Consistency | Mostly consistency | **PC/EC** |
+| MongoDB reading from <Term t="secondaries">secondaries</Term> | Consistency for writes | Low latency, possibly stale | PC/EL |
+
+The label often depends on a **setting**, not the product. DynamoDB is a good example: inside one region you choose per read between "eventually consistent" (cheaper) and "strongly consistent". Across regions, global tables are eventually consistent by default, and since 2025 there's also a strongly consistent mode that pays with slower writes.
 
 ## Choosing per feature
 

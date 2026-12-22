@@ -3,7 +3,7 @@ title: Rate limiting
 description: Capping how many requests a client can make. Token bucket, leaky bucket, fixed and sliding windows compared on the same traffic, distributed limits with Redis, where to put the limiter, and what to return.
 sidebar:
   order: 10
-minutes: 13
+minutes: 14
 difficulty: intermediate
 priority: must-know
 companies: [Stripe, Amazon, Google, Microsoft, Uber, Cloudflare, Razorpay, PhonePe]
@@ -52,11 +52,11 @@ What to notice:
 
 | Algorithm | State per client | Bursts | Accuracy | Notes |
 |---|---|---|---|---|
-| **Fixed window** | 1 counter | Up to 2× at window edges | Rough | Simplest. `INCR key; EXPIRE key 60` in Redis |
+| **Fixed window** | 1 counter | Up to 2× at window edges | Rough | Simplest. `INCR` plus an expiry in Redis |
 | **Sliding window log** | 1 timestamp per request | No | **Exact** | Memory grows with the limit; costly for high limits |
 | **Sliding window counter** | 2 counters | Mostly smoothed | Very close | Great default for "N per window" limits |
-| **Token bucket** | Tokens + last refill time | **Allowed up to bucket size** | Exact for rate + burst | **Most common** (AWS, <Term t="stripe">Stripe</Term>, <Term t="envoy">Envoy</Term>, <Term t="nginx">Nginx</Term>-style) |
-| **Leaky bucket** | A queue | Smoothed out completely | Exact output rate | Requests wait in a queue and leave at a fixed rate; good when the **<Term t="downstream">downstream</Term>** needs a steady rate |
+| **Token bucket** | Tokens + last refill time | **Allowed up to bucket size** | Exact for rate + burst | **Most common** (AWS, <Term t="stripe">Stripe</Term>, <Term t="envoy">Envoy</Term>) |
+| **Leaky bucket** | A queue | Smoothed out completely | Exact output rate | Requests wait in a queue and leave at a fixed rate. <Term t="nginx">Nginx</Term>'s `limit_req` works like this. Good when the **<Term t="downstream">downstream</Term>** needs a steady rate |
 
 ### Token bucket, precisely
 
@@ -89,6 +89,13 @@ The **key** decides who shares a limit:
 | **Global** | Protecting a fragile dependency | Not fair between clients |
 
 Real systems stack several: per user, per IP, per endpoint, and a global safety limit.
+
+### Not every request costs the same
+
+Counting requests assumes they're equal. A search over a year of data isn't equal to a lookup by ID, and an <Term t="llm">LLM</Term> call that writes 5,000 words isn't equal to one that writes ten. Two common answers:
+
+- **Charge by cost.** Keep the token bucket, but take more tokens for expensive calls (search = 10, lookup = 1). LLM APIs do this directly: they limit **tokens per minute** as well as requests per minute. You don't know the final cost up front, so reserve an estimate at the start and correct it at the end.
+- **Limit concurrency.** Cap how many requests a client may have **running at once**. For slow requests this protects the server better than a rate, because ten calls that last a minute each hurt more than ten that last a millisecond.
 
 ## Distributed rate limiting
 
@@ -124,7 +131,7 @@ With 20 API servers behind a <Term t="load-balancer">load balancer</Term>, a per
 
 Details that come up in deep dives:
 
-- **<Term t="atomic">Atomicity</Term>:** read-modify-write from several servers is a <Term t="race-condition">race</Term>. Use a Redis **<Term t="lua">Lua script</Term>** (or `INCR`, which is atomic) so check-and-update happens in one step.
+- **<Term t="atomic">Atomicity</Term>:** read-modify-write from several servers is a <Term t="race-condition">race</Term>. Use a Redis **<Term t="lua">Lua script</Term>** so check-and-update happens in one step. `INCR` alone is atomic, but `INCR` followed by a separate `EXPIRE` is not: if the server crashes between the two, the counter never expires and that client is blocked forever.
 - **Latency:** a Redis call per request adds ~1 ms. For very high traffic, keep a small **local** allowance per server and sync with Redis in batches; slightly less exact, much cheaper.
 - **Redis down?** Decide: <Term t="fail-open">**fail open**</Term> (allow traffic; you lose protection briefly) or **fail closed** (reject; you cause an outage). Most APIs fail open for general limits, but fail closed for abuse-critical ones like login attempts.
 - **Scale:** <Term t="sharding">shard</Term> counters by key across a Redis cluster; each key lives on one node.
@@ -150,6 +157,8 @@ X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1765100460
 ```
+
+The `X-RateLimit-*` names are a convention, not a standard, and each API uses them a little differently. The IETF is working on standard `RateLimit` and `RateLimit-Policy` headers, but as of late 2026 that's still a draft. `Retry-After` **is** standard, so always send it.
 
 Good clients use `Retry-After` and **<Term t="backoff">exponential backoff with jitter</Term>** (see [idempotency and retries](/hld/building-blocks/idempotency-and-retries/)) instead of hammering again immediately.
 

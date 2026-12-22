@@ -1,6 +1,6 @@
 ---
 title: Playground
-description: Every simulator in one place. Break a cache, kill replicas, flood a rate limiter, spin a hash ring, move around a map, then read the lesson behind it.
+description: Every simulator in one place. Break a cache, kill replicas, cause a split brain, flood a rate limiter, spin a hash ring, move around a map, then read the lesson behind it.
 template: splash
 ---
 
@@ -15,6 +15,13 @@ import SnowflakeViz from '../../components/viz/SnowflakeViz.tsx';
 import InvertedIndexViz from '../../components/viz/InvertedIndexViz.tsx';
 import BloomFilterViz from '../../components/viz/BloomFilterViz.tsx';
 import GeoIndexViz from '../../components/viz/GeoIndexViz.tsx';
+import AvailabilityCalc from '../../components/viz/AvailabilityCalc.tsx';
+import ShardSim from '../../components/viz/ShardSim.tsx';
+import KafkaSim from '../../components/viz/KafkaSim.tsx';
+import ClusterSim from '../../components/viz/ClusterSim.tsx';
+import ClockSim from '../../components/viz/ClockSim.tsx';
+import HyperLogLogViz from '../../components/viz/HyperLogLogViz.tsx';
+import CountMinViz from '../../components/viz/CountMinViz.tsx';
 import PlayItem from '../../components/home/PlayItem.astro';
 
 Every interactive model from the course on one page. Each one changes a single thing at a time so you can see cause and effect. Open the lesson link for the explanation and what to say in an interview.
@@ -23,13 +30,20 @@ Every interactive model from the course on one page. Each one changes a single t
 	<a href="#latency">Latency tower</a>
 	<a href="#estimation">Estimation</a>
 	<a href="#load-balancer">Load balancer</a>
+	<a href="#availability">Availability</a>
 	<a href="#eviction">Cache eviction</a>
 	<a href="#quorum">Quorums</a>
+	<a href="#shard-key">Shard keys</a>
 	<a href="#hash-ring">Hash ring</a>
+	<a href="#kafka">Kafka lag</a>
 	<a href="#rate-limiter">Rate limiter</a>
+	<a href="#cluster">Split brain</a>
+	<a href="#clocks">Clocks</a>
 	<a href="#snowflake">Snowflake IDs</a>
 	<a href="#inverted-index">Inverted index</a>
 	<a href="#bloom">Bloom filter</a>
+	<a href="#hyperloglog">HyperLogLog</a>
+	<a href="#count-min">Count-min</a>
 	<a href="#geo">Geo index</a>
 </nav>
 
@@ -43,10 +57,15 @@ Every interactive model from the course on one page. Each one changes a single t
 </PlayItem>
 <EstimationCalc client:visible />
 
-<PlayItem id="load-balancer" module="Traffic and caching" title="Round robin vs least connections" lesson="/hld/building-blocks/load-balancing/" lessonTitle="Load balancing">
+<PlayItem id="load-balancer" module="Traffic and caching" title="Four load-balancing rules, one slow server" lesson="/hld/building-blocks/load-balancing/" lessonTitle="Load balancing">
 	Make server C slow and watch which algorithm keeps the queue short.
 </PlayItem>
 <LoadBalancerSim client:visible />
+
+<PlayItem id="availability" module="Traffic and caching" title="What redundancy buys" lesson="/hld/building-blocks/load-balancing/" lessonTitle="Load balancing">
+	Chain three parts together, add copies, and see the yearly downtime change.
+</PlayItem>
+<AvailabilityCalc client:visible />
 
 <PlayItem id="eviction" module="Traffic and caching" title="LRU vs LFU vs FIFO" lesson="/hld/building-blocks/cache-eviction-and-invalidation/" lessonTitle="Cache eviction, invalidation and failures">
 	Send the same requests to three caches. Try the hot-key and scan presets.
@@ -58,15 +77,35 @@ Every interactive model from the course on one page. Each one changes a single t
 </PlayItem>
 <QuorumSim client:visible />
 
+<PlayItem id="shard-key" module="Databases and scaling data" title="Pick a partition key" lesson="/hld/building-blocks/sharding/" lessonTitle="Sharding">
+	Send the same orders under five different keys and find the hot shard.
+</PlayItem>
+<ShardSim client:visible />
+
 <PlayItem id="hash-ring" module="Databases and scaling data" title="Consistent hashing ring in 3D" lesson="/hld/building-blocks/consistent-hashing/" lessonTitle="Consistent hashing">
 	Add and remove servers and count how many keys move.
 </PlayItem>
 <HashRing3D client:only="react" />
 
+<PlayItem id="kafka" module="Async and reliability" title="Kafka partitions, consumers and lag" lesson="/hld/building-blocks/message-queues/" lessonTitle="Message queues and streams">
+	Add consumers until the lag stops growing, then switch on a hot key.
+</PlayItem>
+<KafkaSim client:visible />
+
 <PlayItem id="rate-limiter" module="Async and reliability" title="Four rate limiters, same traffic" lesson="/hld/building-blocks/rate-limiting/" lessonTitle="Rate limiting">
 	Fixed window, sliding log, sliding counter and token bucket side by side. Try the window-edge burst.
 </PlayItem>
 <RateLimiterSim client:visible />
+
+<PlayItem id="cluster" module="Distributed systems" title="Break a five-node cluster" lesson="/hld/distributed-systems/failures-and-partitions/" lessonTitle="Failures, partitions and split brain">
+	Crash nodes, cut the network, then turn the majority rule off and lose confirmed writes.
+</PlayItem>
+<ClusterSim client:visible allowUnsafe />
+
+<PlayItem id="clocks" module="Distributed systems" title="Which write was last?" lesson="/hld/distributed-systems/time-and-ordering/" lessonTitle="Clocks and ordering">
+	Skew one server's clock and compare last-write-wins, Lamport, vector and hybrid clocks.
+</PlayItem>
+<ClockSim client:visible />
 
 <PlayItem id="snowflake" module="Specialised storage" title="Snowflake IDs, bit by bit" lesson="/hld/building-blocks/unique-ids/" lessonTitle="Unique IDs at scale">
 	Generate IDs and see the timestamp, machine and sequence bits.
@@ -82,6 +121,16 @@ Every interactive model from the course on one page. Each one changes a single t
 	Add names, then check names you never added until a false positive shows up.
 </PlayItem>
 <BloomFilterViz client:visible />
+
+<PlayItem id="hyperloglog" module="Specialised storage" title="HyperLogLog" lesson="/hld/building-blocks/probabilistic-structures/" lessonTitle="Bloom filters, HyperLogLog and count-min sketch">
+	Count half a million distinct visitors in a few kilobytes and check the error.
+</PlayItem>
+<HyperLogLogViz client:visible />
+
+<PlayItem id="count-min" module="Specialised storage" title="Count-min sketch" lesson="/hld/building-blocks/probabilistic-structures/" lessonTitle="Bloom filters, HyperLogLog and count-min sketch">
+	Add posts and compare each hashtag's estimate with its true count.
+</PlayItem>
+<CountMinViz client:visible />
 
 <PlayItem id="geo" module="Specialised storage" title="Geohash grid vs quadtree" lesson="/hld/building-blocks/geospatial/" lessonTitle="Geospatial indexes">
 	Click the map to move. Change the grid precision and compare with adaptive cells.

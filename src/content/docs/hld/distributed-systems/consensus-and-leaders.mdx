@@ -3,13 +3,14 @@ title: Consensus, leader election and locks
 description: How a group of machines agrees on one leader and one value. Majority voting, Raft's terms and elections, fencing tokens, and distributed locks with leases, with an animated election.
 sidebar:
   order: 2
-minutes: 15
+minutes: 18
 difficulty: advanced
 priority: must-know
 companies: [Google, Amazon, Uber, Netflix, Stripe, Atlassian]
 ---
 
 import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import ClusterSim from '../../../../components/viz/ClusterSim.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -48,33 +49,58 @@ Odd sizes are standard: 4 nodes tolerate the same single failure as 3, but cost 
 
 The random timeouts matter. If every follower timed out at the same moment, they would split the votes and nobody would win. Randomness makes one candidate usually win quickly.
 
-Watch one election. The nodes are n1, n2 and n3. n1 has stopped hearing from the leader:
+Watch it in a 3-node cluster. Node 3 was the leader in term 3 and has just crashed. Use the buttons to switch between the election, a normal write, and the old leader coming back:
 
 <FlowAnimation
 	client:visible
-	title="Leader election (Raft-style)"
+	title="Raft: election, commit, and a returning leader"
 	width={680}
-	height={260}
+	height={270}
 	nodes={[
-		{ id: 'n1', label: 'Node 1', sub: 'candidate, term 4', x: 120, y: 130, kind: 'server' },
-		{ id: 'n2', label: 'Node 2', sub: 'follower', x: 340, y: 50, kind: 'server' },
-		{ id: 'n3', label: 'Node 3', sub: 'follower', x: 560, y: 130, kind: 'server' },
-		{ id: 'x', label: 'Old leader', sub: 'silent', x: 340, y: 215, kind: 'plain' },
+		{ id: 'c', label: 'Client', x: 90, y: 70, kind: 'client' },
+		{ id: 'n1', label: 'Node 1', x: 320, y: 70, kind: 'server' },
+		{ id: 'n2', label: 'Node 2', x: 560, y: 70, kind: 'server' },
+		{ id: 'n3', label: 'Node 3', sub: 'led term 3', x: 440, y: 220, kind: 'server' },
 	]}
-	edges={[['n1', 'n2'], ['n1', 'n3'], ['n2', 'n3']]}
+	edges={[['c', 'n1'], ['n1', 'n2'], ['n1', 'n3'], ['n2', 'n3']]}
 	scenarios={[
 		{ name: 'Election', steps: [
-			{ caption: 'Node 1 hears nothing from the leader for its random timeout. It becomes a candidate and bumps the term to 4.', active: ['n1'], badges: { n1: { text: 'TERM 4', tone: 'amber' } } },
-			{ caption: 'It votes for itself, then asks node 2 for a vote.', from: 'n1', to: 'n2', label: 'RequestVote', tone: 'amber', active: ['n1'] },
-			{ caption: 'Node 2 has not voted in term 4 yet, so it grants the vote.', from: 'n2', to: 'n1', label: 'Vote', tone: 'green', active: ['n2'] },
-			{ caption: 'Node 1 now has 2 of 3 votes: a majority. It becomes leader.', active: ['n1'], badges: { n1: { text: 'LEADER', tone: 'green' } } },
-			{ caption: 'The leader sends heartbeats. Followers reset their timers and stay quiet.', from: 'n1', to: 'n3', label: 'heartbeat', tone: 'green', active: ['n1'] },
-			{ caption: 'Node 3 would have needed its own majority to win term 4, so it could not elect itself. One leader per term.', active: ['n1'], badges: { n3: { text: 'FOLLOWER', tone: 'accent' } } },
+			{ caption: 'Node 3, the leader, crashes. Its heartbeats stop.', active: ['n3'], tone: 'red', badges: { n3: { text: 'DOWN', tone: 'red' } } },
+			{ caption: 'Node 1 has the shorter random timeout, so it gives up waiting first. It becomes a candidate, moves to term 4 and votes for itself.', active: ['n1'], tone: 'amber', badges: { n1: { text: 'CANDIDATE', tone: 'amber' }, n3: { text: 'DOWN', tone: 'red' } } },
+			{ caption: 'It asks node 2 for a vote, and says how up to date its log is.', from: 'n1', to: 'n2', label: 'RequestVote, term 4', tone: 'amber', badges: { n3: { text: 'DOWN', tone: 'red' } } },
+			{ caption: 'Node 2 has not voted in term 4, and node 1\'s log is at least as up to date as its own, so it says yes.', from: 'n2', to: 'n1', label: 'vote', tone: 'green', badges: { n3: { text: 'DOWN', tone: 'red' } } },
+			{ caption: 'Node 1 has 2 votes out of 3: a majority, even with one node down. It leads term 4 and starts sending heartbeats.', from: 'n1', to: 'n2', label: 'heartbeat', tone: 'green', badges: { n1: { text: 'LEADER', tone: 'green' }, n3: { text: 'DOWN', tone: 'red' } } },
+		] },
+		{ name: 'A write commits', steps: [
+			{ caption: 'All writes go to the leader. It appends the entry to its own log. Not committed yet: only 1 of 3 nodes has it.', from: 'c', to: 'n1', label: 'SET x = 5', badges: { n1: { text: 'LEADER', tone: 'green' } } },
+			{ caption: 'The leader sends the entry to the followers.', from: 'n1', to: 'n2', label: 'AppendEntries', tone: 'amber', badges: { n1: { text: '1 of 3', tone: 'amber' } } },
+			{ caption: 'Node 2 stores it and confirms. Now 2 of 3 have it: a majority, so the entry is committed. Node 3 can catch up later.', from: 'n2', to: 'n1', label: 'stored', tone: 'green', badges: { n1: { text: '2 of 3', tone: 'green' } } },
+			{ caption: 'Only now does the client get OK. Any future majority includes node 1 or node 2, so the entry cannot be lost if one node dies.', from: 'n1', to: 'c', label: 'OK', tone: 'green', badges: { n1: { text: 'COMMITTED', tone: 'green' } } },
+		] },
+		{ name: 'Old leader returns', steps: [
+			{ caption: 'Node 3 wakes up from a long pause. It still thinks it leads term 3 and sends a heartbeat.', from: 'n3', to: 'n2', label: 'heartbeat, term 3', tone: 'red', badges: { n1: { text: 'LEADER', tone: 'green' }, n3: { text: 'STALE', tone: 'red' } } },
+			{ caption: 'Node 2 is already in term 4, so it rejects the message and replies with the newer term.', from: 'n2', to: 'n3', label: 'no: term 4', tone: 'amber', badges: { n1: { text: 'LEADER', tone: 'green' } } },
+			{ caption: 'Node 3 sees a higher term than its own and steps down immediately. It is a follower now.', active: ['n3'], badges: { n1: { text: 'LEADER', tone: 'green' }, n3: { text: 'FOLLOWER', tone: 'accent' } } },
+			{ caption: 'The real leader sends it the entries it missed. If node 3 had written anything that never reached a majority, that part is overwritten.', from: 'n1', to: 'n3', label: 'missing entries', tone: 'green', badges: { n1: { text: 'LEADER', tone: 'green' } } },
 		] },
 	]}
 />
 
-Step through it with the arrows or the bar. Notice that node 3 could also have become a candidate, but two nodes can't both get a majority in the same term.
+Two nodes could become candidates at the same moment, but they can't both get a majority in the same term, because each node votes only once. If the vote does split, both time out and try again in a new term.
+
+One rule is easy to miss: a node refuses to vote for a candidate whose log is **behind its own**. A committed entry sits on a majority, and a winner needs votes from a majority, so the winner always has every committed entry. That's why an election never loses confirmed writes.
+
+### Try it: a five-node cluster
+
+Click the leader to crash it and watch the election. Keep crashing nodes until the cluster stops accepting writes, then bring one back.
+
+<ClusterSim client:visible />
+
+### What consensus costs
+
+- **Latency:** every write waits for one round trip to a majority. Inside a region that's about a millisecond. Spread across continents, it's tens to hundreds.
+- **Throughput:** all writes go through one leader. Adding nodes makes the group **safer, not faster**. Systems like Spanner and CockroachDB scale by running thousands of small groups, one per slice of data.
+- **So keep it small.** Use consensus for decisions (who leads, who owns shard 12, which config is current), not for every like and page view.
 
 ## Fencing tokens
 
@@ -106,8 +132,8 @@ A cache lock to stop a [stampede](/hld/building-blocks/cache-eviction-and-invali
 
 <FollowUps
 	items={[
-		{ q: 'Why does Raft need an odd number of nodes?', a: 'With an even number, a clean split (2 and 2) leaves **no majority**, so neither side can lead. Odd sizes give the same fault tolerance with one fewer node, so 5 nodes tolerate 2 failures, like 4 would tolerate only 1.' },
-		{ q: 'Can an etcd cluster with 3 nodes lose two and keep working?', a: 'No. Two of three is a majority, so losing two nodes leaves one, which cannot elect a leader or commit writes. It stops, which is the safe choice. Reads may be served stale only if you explicitly allow it.' },
+		{ q: 'Why do Raft clusters usually have an odd number of nodes?', a: 'With an even number, a clean split (2 and 2) also leaves **no majority** on either side. An even size works, but it buys nothing: 4 nodes tolerate **1** failure, the same as 3, while every write must now reach 3 nodes instead of 2. Going from 3 to 5 is what gets you a second failure.' },
+		{ q: 'Can an etcd cluster with 3 nodes lose two and keep working?', a: 'No. A majority of three is two, so with one node left nobody can be elected and no write can commit. It stops, which is the safe choice. Reads may be served stale only if you explicitly allow it.' },
 		{ q: 'How do you implement "only one cron job runs at a time" across 10 servers?', a: 'Use a **lease** in etcd or ZooKeeper (or a conditional update on a row with an expiry). The holder renews it while working; if it dies, the lease expires and another server takes over. Add the fencing token to the job\'s writes.' },
 	]}
 />
@@ -127,6 +153,8 @@ A cache lock to stop a [stampede](/hld/building-blocks/cache-eviction-and-invali
 		{ q: 'Why do Raft election timeouts use randomness?', options: ['To save CPU', 'So candidates rarely split the vote and one usually wins quickly', 'To hide the leader from clients', 'To make the leader faster'], answer: 1, explain: 'If every follower timed out together, votes would split and no one would reach a majority.' },
 		{ q: 'A lock holder pauses for 40 seconds and its lease expires. What protects the resource?', options: ['Nothing; the lock is enough', 'A fencing token checked by the resource', 'A longer lease', 'Faster heartbeats'], answer: 1, explain: 'The lock alone cannot stop a paused client. The resource must reject writes with an old token.' },
 		{ q: 'How many node failures can a 5-node consensus cluster tolerate?', options: ['1', '2', '3', '4'], answer: 1, explain: 'A majority of 3 must remain, so 2 failures are survivable.' },
+		{ q: 'In a 5-node cluster, the leader has stored a write on itself and one follower. Is it committed?', options: ['Yes, two copies are enough', 'No, it needs a third copy to reach a majority', 'Yes, as soon as the leader has it', 'Only if all five have it'], answer: 1, explain: 'A majority of 5 is 3. Until then the entry may be overwritten by a new leader, so the client must not be told OK.' },
+		{ q: 'Writes are too slow, so a teammate suggests growing the etcd cluster from 3 to 9 nodes. What happens?', options: ['Writes get 3× faster', 'Writes get slower or stay the same: each one must now reach 5 nodes', 'Nothing changes', 'Reads stop working'], answer: 1, explain: 'More nodes means a bigger majority to wait for. Consensus groups grow for fault tolerance; throughput comes from splitting data across many groups.' },
 	]}
 />
 

@@ -3,7 +3,7 @@ title: Databases, indexes and transactions
 description: SQL vs NoSQL and how to choose, the main NoSQL families, how indexes work (B-trees vs LSM trees), ACID transactions, isolation levels, and locking for things like seat booking.
 sidebar:
   order: 4
-minutes: 14
+minutes: 18
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Meta, Microsoft, Uber, Stripe, Flipkart, Razorpay]
@@ -55,6 +55,8 @@ The limit people quote is **scaling writes**: one <Term t="leader-follower">prim
 | **Document** | <Term t="json">JSON</Term>-like documents, nested fields | <Term t="mongodb">MongoDB</Term>, Couchbase, Firestore | Data that's read as a whole (a product with variants), changing schemas | Joins across documents, multi-document transactions (possible, but costly) |
 | **Wide-column** | Rows grouped by a <Term t="partition-key">partition key</Term> + kept sorted inside each group | **<Term t="cassandra">Cassandra</Term>**, HBase, Bigtable, ScyllaDB | **Huge write volume**, time-ordered data (messages, events, sensor data) | Ad-hoc queries; you design tables per query |
 | **Graph** | Nodes (things) and edges (links between them) | <Term t="graph-db">Neo4j, Amazon Neptune</Term> | Many-hop relationships: "friends of friends who like X", fraud rings | Simple high-volume lookups |
+
+**Distributed SQL** sits between the two worlds. <Term t="distributed-sql">Spanner, CockroachDB, YugabyteDB and Aurora DSQL</Term> give you tables, SQL and transactions, while the database splits and replicates the data across machines for you. The price is latency: a commit needs agreement between several machines, so each write is slower than on one Postgres server. Pick it when you need transactions **and** more writes than one machine can take, or strong consistency across regions.
 
 Specialised stores you'll also use: **search** (<Term t="elasticsearch">Elasticsearch, OpenSearch</Term>) for full-text, **<Term t="time-series">time-series</Term>** (InfluxDB, TimescaleDB, Prometheus), **<Term t="object-storage">object storage</Term>** (<Term t="s3">S3</Term>) for files and blobs, **<Term t="vector-db">vector databases</Term>** for embeddings.
 
@@ -166,11 +168,48 @@ Many transactions run at the same time (<Term t="concurrent">concurrently</Term>
 | **Repeatable read** | Prevented | Prevented | Possible (prevented in Postgres and MySQL InnoDB in most cases) | **MySQL InnoDB default** |
 | **Serializable** | Prevented | Prevented | Prevented | As if transactions ran one at a time. Safest, slowest, may abort and retry |
 
+How can a reader see a stable picture while others are writing, without everyone waiting for each other? Postgres, MySQL and most modern databases use **<Term t="mvcc">MVCC</Term>** (multi-version concurrency control). An update doesn't overwrite the row; it writes a **new version**. Each transaction reads the versions that were current when it (or its statement) started. That view is called a **snapshot**. The result: **readers don't block writers, and writers don't block readers.** Only two writers on the same row have to wait.
+
+Snapshots still allow one surprise, **<Term t="write-skew">write skew</Term>**. Two doctors are on call, and the rule is "at least one must stay". Both ask to leave at the same time. Each transaction sees two doctors on call, so each says yes, and each updates **its own** row. No row was changed twice, so nothing conflicts, yet now nobody is on call. Only **serializable** isolation catches this, or an explicit lock on the rows you based the decision on.
+
 The anomaly that bites real systems most is the **lost update**: two transactions read the same value, both modify it, and one overwrites the other. For example, two people booking the last seat.
 
 ### Booking the last seat: locking
 
-Two common fixes:
+Step through what goes wrong, then the two common fixes:
+
+<FlowAnimation
+	client:visible
+	title="Two people, one seat"
+	width={680}
+	height={270}
+	nodes={[
+		{ id: 'a', label: 'Asha', sub: 'transaction 1', x: 110, y: 70, kind: 'client', w: 130 },
+		{ id: 'r', label: 'Ravi', sub: 'transaction 2', x: 110, y: 210, kind: 'client', w: 130 },
+		{ id: 's', label: 'Seat A12', sub: 'one row', x: 520, y: 140, kind: 'db', w: 140 },
+	]}
+	edges={[['a', 's'], ['r', 's']]}
+	scenarios={[
+		{ name: 'No protection', steps: [
+			{ caption: 'Asha\'s transaction reads the seat. It is free.', from: 's', to: 'a', label: 'free', badges: { s: { text: 'free', tone: 'green' } } },
+			{ caption: 'A moment later Ravi\'s transaction reads it too. Still free.', from: 's', to: 'r', label: 'free', badges: { s: { text: 'free', tone: 'green' } } },
+			{ caption: 'Asha books it.', from: 'a', to: 's', label: 'UPDATE → Asha', tone: 'green', badges: { s: { text: 'Asha', tone: 'green' } } },
+			{ caption: 'Ravi books it as well, based on what he read earlier. Asha\'s booking is overwritten, and both of them were told "booked".', from: 'r', to: 's', label: 'UPDATE → Ravi', tone: 'red', badges: { s: { text: 'Ravi', tone: 'red' }, a: { text: 'lost', tone: 'red' } } },
+		] },
+		{ name: 'Pessimistic lock', steps: [
+			{ caption: 'Asha reads the seat with FOR UPDATE, which locks the row.', from: 'a', to: 's', label: 'SELECT … FOR UPDATE', tone: 'amber', badges: { s: { text: 'locked', tone: 'amber' } } },
+			{ caption: 'Ravi tries the same and has to wait.', from: 'r', to: 's', label: 'SELECT … FOR UPDATE', tone: 'red', badges: { s: { text: 'locked', tone: 'amber' }, r: { text: 'waiting', tone: 'amber' } } },
+			{ caption: 'Asha books the seat and commits. The lock is released.', from: 'a', to: 's', label: 'UPDATE, COMMIT', tone: 'green', badges: { s: { text: 'Asha', tone: 'green' }, r: { text: 'waiting', tone: 'amber' } } },
+			{ caption: 'Now Ravi\'s read goes through and shows the seat is taken. One booking, one clear "sorry".', from: 's', to: 'r', label: 'taken', tone: 'amber', badges: { s: { text: 'Asha', tone: 'green' } } },
+		] },
+		{ name: 'Optimistic version', steps: [
+			{ caption: 'Asha reads the seat and its version. No lock.', from: 's', to: 'a', label: 'free, v7', badges: { s: { text: 'v7', tone: 'accent' } } },
+			{ caption: 'Ravi reads the same version. Nobody waits.', from: 's', to: 'r', label: 'free, v7', badges: { s: { text: 'v7', tone: 'accent' } } },
+			{ caption: 'Asha writes "only if it is still v7". It is, so 1 row changes and the version becomes 8.', from: 'a', to: 's', label: 'WHERE version = 7', tone: 'green', badges: { s: { text: 'Asha, v8', tone: 'green' } } },
+			{ caption: 'Ravi writes "only if it is still v7". It is v8 now, so 0 rows change. The app sees that and tells him the seat is gone.', from: 'r', to: 's', label: 'WHERE version = 7', tone: 'red', badges: { s: { text: 'Asha, v8', tone: 'green' }, r: { text: '0 rows', tone: 'red' } } },
+		] },
+	]}
+/>
 
 **Pessimistic locking**: assume someone else will interfere, so <Term t="lock">lock</Term> the row while you decide. Others trying to read it for update must wait.
 
@@ -233,6 +272,7 @@ Start normalised. Denormalise **specific hot read paths** when you can explain t
 		{ q: 'Why are LSM-tree databases fast at writes?', options: ['They skip durability', 'They append to a log and buffer in memory, then flush sorted files sequentially instead of updating in place', 'They have no indexes', 'They use B-trees in RAM only'], answer: 1, explain: 'Sequential appends and batched flushes avoid random in-place updates. The cost moves to reads and compaction.' },
 		{ q: 'Two users try to book seat A12 at the same moment and both succeed. Which anomaly is this, and what fixes it?', options: ['Dirty read: use read uncommitted', 'Lost update / race: use SELECT … FOR UPDATE or a version check on update', 'Phantom read: add an index', 'Durability: add a WAL'], answer: 1, explain: 'Both read "free" and both wrote. Lock the row while deciding, or make the write conditional on the version you read.' },
 		{ q: 'Which ACID property guarantees a committed transfer survives a power cut?', options: ['Atomicity', 'Consistency', 'Isolation', 'Durability'], answer: 3, explain: 'Durability: once COMMIT returns, the change is safely on disk (via the write-ahead log).' },
+		{ q: 'With MVCC, a long report reads a table while customers keep placing orders. What happens?', options: ['Orders wait until the report finishes', 'The report reads a stable snapshot while orders continue', 'The report fails', 'The report sees half-finished orders'], answer: 1, explain: 'Updates create new row versions, and the report keeps reading the versions from its snapshot. Readers and writers do not block each other.' },
 	]}
 />
 
@@ -240,6 +280,6 @@ Start normalised. Denormalise **specific hot read paths** when you can explain t
 - Default to a **relational DB** (Postgres); pick others for a **specific access pattern**: key-value for lookups by ID at scale, wide-column for huge time-ordered writes, document for nested records, search engines for text.
 - Real systems use **several stores**. Files go to **object storage**.
 - **Indexes** make reads fast and writes slower. **B-trees** for general/read-heavy, **LSM trees** for write-heavy. Tie every index to a query; remember the **leftmost-prefix** rule.
-- **ACID** transactions for anything involving money or inventory. Know **read committed**, **repeatable read**, **serializable**.
+- **ACID** transactions for anything involving money or inventory. Know **read committed**, **repeatable read**, **serializable**, and that **MVCC** snapshots let readers and writers work without blocking each other.
 - Prevent lost updates with **pessimistic locks** (hot rows) or **optimistic version checks** (rare conflicts), or a single atomic `UPDATE … WHERE`.
 </Takeaways>

@@ -3,7 +3,7 @@ title: Unique IDs at scale
 description: Generating IDs without a single database counter. Auto-increment, ticket servers, UUIDv4 vs UUIDv7, Snowflake IDs with a live bit-level generator, clock problems, and short codes for URLs.
 sidebar:
   order: 12
-minutes: 11
+minutes: 12
 difficulty: beginner
 priority: good-to-know
 companies: [Twitter, Discord, Instagram, Amazon, Uber, Flipkart]
@@ -49,7 +49,7 @@ Downsides: **128 bits**, and **completely random**, so new rows are inserted all
 
 ### UUIDv7: time first, then random
 
-Standardised in 2024 (<Term t="rfc">RFC</Term> 9562). The first 48 bits are a millisecond timestamp, the rest are random. Still 128 bits and coordination-free, but **sorted by time**, so it's index-friendly. If you want UUIDs, **use v7**, not v4. (<Term t="ulid">ULID</Term> is an older format with the same idea.)
+Standardised in 2024 (<Term t="rfc">RFC</Term> 9562). The first 48 bits are a millisecond timestamp, the rest are random. Still 128 bits and coordination-free, but **sorted by time**, so it's index-friendly. If you want UUIDs, **use v7**, not v4. Postgres 18 has a built-in `uuidv7()` function, and most languages have a library. One caution: the ID reveals when the row was created. (<Term t="ulid">ULID</Term> is an older format with the same idea.)
 
 ### Snowflake: 64-bit, time-sorted, no coordination
 
@@ -62,6 +62,10 @@ Twitter's design, also used (with variations) by Discord, Instagram and many oth
 - **12 bits of sequence**: up to 4,096 IDs **per millisecond per machine**. If a machine runs out within one ms, it waits for the next millisecond.
 
 Because the timestamp is in the highest bits, **bigger ID = later**. You can even read the creation time straight out of the ID.
+
+:::caution[Send 64-bit IDs as strings]
+JavaScript numbers are exact only up to 2⁵³. A Snowflake ID is bigger than that, so `JSON.parse` silently changes its last digits and your app asks for the wrong post. Put the ID in JSON as a **string**. Twitter had to add a second field, `id_str`, for this reason.
+:::
 
 ### The clock problem
 
@@ -87,13 +91,13 @@ IDs are "roughly" sorted: two machines' clocks differ by a few ms, so IDs create
 
 URL shorteners, invite codes and order references need **short** strings, not 19-digit numbers. Two approaches:
 
-- **Encode a unique number in <Term t="base62">base62</Term>** (`0-9a-zA-Z`): 7 characters cover 62⁷ ≈ **3.5 trillion** values. Take a Snowflake or a counter-block ID and convert it. No collisions by construction. Downside: consecutive IDs give similar-looking codes, so if that matters, scramble the number first (multiply by a large odd constant modulo 2⁶⁴, or use a small <Term t="block-cipher">block cipher</Term>) before encoding.
+- **Encode a unique number in <Term t="base62">base62</Term>** (`0-9a-zA-Z`): 7 characters cover 62⁷ ≈ **3.5 trillion** values. Use a **counter** (handed out in blocks, as above), because its numbers stay small enough to fit. A Snowflake ID also works, but it's a much bigger number and takes **10–11 characters**. No collisions by construction. Downside: consecutive numbers give guessable codes, so if that matters, scramble the number first with a reversible step that stays inside the 62⁷ range, such as multiplying by a constant that shares no factor with 62, modulo 62⁷, or a small <Term t="block-cipher">block cipher</Term>.
 - **Hash the long URL** (e.g. first 7 characters of base62(<Term t="sha256">SHA-256</Term>(url))): same URL → same code, but **collisions** (two URLs getting the same code) are possible, so you must check and retry with a <Term t="salt">salt</Term>.
 
 The first is the usual interview answer. We use it in the URL shortener problem.
 
 <Soundbite>
-"IDs are 64-bit Snowflake-style: 41 bits of milliseconds, 10 bits of worker ID assigned at startup, 12 bits of sequence. Each service instance generates IDs locally with no coordination, they sort by creation time so they double as a cursor for pagination, and the generator waits if the clock ever moves backwards. Public short codes are the base62 form of a scrambled ID."
+"IDs are 64-bit Snowflake-style: 41 bits of milliseconds, 10 bits of worker ID assigned at startup, 12 bits of sequence. Each service instance generates IDs locally with no coordination, they sort by creation time so they double as a cursor for pagination, and the generator waits if the clock ever moves backwards. Public short codes come from a separate counter, handed out in blocks, scrambled and written in base62 so they fit in 7 characters."
 </Soundbite>
 
 <FollowUps
@@ -101,7 +105,7 @@ The first is the usual interview answer. We use it in the URL shortener problem.
 		{ q: "Why not use the database's auto-increment ID?", a: "It needs a single writer (a bottleneck across shards), it leaks business volume (order #10045 tells competitors your sales), and IDs can't be created before the insert. Fine for small, single-database systems." },
 		{ q: "What goes wrong with Snowflake IDs if a server's clock moves backwards?", a: "It may generate **duplicate or out-of-order IDs**. Implementations refuse to issue IDs (or wait) until the clock catches up past the last timestamp used." },
 		{ q: "UUIDv4 or UUIDv7 as a primary key?", a: "**v7.** It is time-ordered, so inserts go to the end of the B-tree index instead of random pages, keeping writes fast and indexes compact." },
-		{ q: "How do you generate short codes for a URL shortener?", a: "Base62-encode a unique number (from a counter range handed out per server, or a Snowflake ID), or hash and check for collisions. 7 base62 characters give about **3.5 trillion** codes." },
+		{ q: "How do you generate short codes for a URL shortener?", a: "Base62-encode a number from a **counter range** handed out per server, or hash the URL and check for collisions. 7 characters give about **3.5 trillion** codes. A Snowflake ID needs no counter service, but its code is 10–11 characters." },
 	]}
 />
 
@@ -123,6 +127,7 @@ The first is the usual interview answer. We use it in the URL shortener problem.
 		{ q: 'One Snowflake generator needs to issue 6,000 IDs in the same millisecond. What happens?', options: ['It issues duplicates', 'After 4,096 (the 12-bit sequence limit) it waits for the next millisecond', 'It uses another machine ID', 'It crashes'], answer: 1, explain: '12 bits give 4,096 values per ms. The generator waits for the clock to tick, which caps one machine at ~4 million IDs per second.' },
 		{ q: 'NTP moves a server\'s clock back by 3 ms. What should a Snowflake generator do?', options: ['Ignore it', 'Wait until the clock passes the last timestamp it used (or refuse briefly), to avoid duplicates', 'Reset the sequence and continue', 'Switch to UUIDv4 permanently'], answer: 1, explain: 'Reusing old timestamps could repeat IDs. Waiting out the gap keeps IDs unique and increasing.' },
 		{ q: 'How many values do 7 base62 characters cover?', options: ['About 62 million', 'About 3.5 trillion', 'Exactly 2^32', 'About 10 billion'], answer: 1, explain: '62^7 ≈ 3.52 × 10^12, plenty for a URL shortener.' },
+		{ q: 'Your API returns Snowflake IDs as JSON numbers. The web app sometimes opens the wrong post. Why?', options: ['The IDs collide', 'JavaScript rounds integers above 2^53, so the last digits change', 'The clock moved backwards', 'Base62 is case-sensitive'], answer: 1, explain: 'JavaScript stores numbers as 64-bit floats, which are exact only up to 2^53. Send large IDs as strings.' },
 	]}
 />
 
@@ -131,5 +136,6 @@ The first is the usual interview answer. We use it in the URL shortener problem.
 - **Auto-increment** only works on one DB; **batch allocation** stretches it.
 - **UUIDv4** is coordination-free but random (bad for big indexes). Prefer **UUIDv7** if you want UUIDs.
 - **Snowflake**: 41-bit ms timestamp + 10-bit machine + 12-bit sequence = 64-bit, time-sorted, ~4,096 IDs/ms/machine. Guard against **clocks moving backwards**.
-- Short public codes: **base62** of a (scrambled) unique number; 7 characters ≈ 3.5 trillion codes.
+- Short public codes: **base62** of a (scrambled) **counter**; 7 characters ≈ 3.5 trillion codes. A 64-bit ID needs 10–11.
+- Send 64-bit IDs to browsers as **strings**.
 </Takeaways>

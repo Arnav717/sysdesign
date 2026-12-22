@@ -3,7 +3,7 @@ title: Replication
 description: Keeping copies of data on several machines. Leader-follower, sync vs async, replication lag and read-your-writes, failover, multi-leader conflicts, and leaderless quorums with a live R/W/N simulator.
 sidebar:
   order: 5
-minutes: 15
+minutes: 16
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, Google, Meta, Microsoft, Uber, Netflix, LinkedIn]
@@ -121,7 +121,11 @@ Collaborative tools (Google Docs, Figma) and <Term t="offline-first">offline-fir
 
 ## 3. Leaderless (Dynamo-style)
 
-No leader at all. The name comes from Amazon's Dynamo paper, which made the design famous. The client (or a <Term t="coordinator">coordinator node</Term>) sends each write to **several replicas at once**, and reads from several at once. Cassandra, DynamoDB (internally), Riak and ScyllaDB work like this.
+No leader at all. The name comes from Amazon's Dynamo paper, which made the design famous. The client (or a <Term t="coordinator">coordinator node</Term>) sends each write to **several replicas at once**, and reads from several at once. Cassandra, ScyllaDB and Riak work like this.
+
+:::note[Dynamo is not DynamoDB]
+The names cause endless confusion. **Dynamo** was Amazon's internal, leaderless store from the 2007 paper. **DynamoDB**, the AWS service, is a different design: each partition has three replicas with an elected **leader**, and a write is confirmed once two of the three have it. Say "Dynamo-style" for leaderless, and don't use DynamoDB as the example.
+:::
 
 Three numbers control it:
 
@@ -129,7 +133,7 @@ Three numbers control it:
 - **W** = how many must confirm a **write** before it's "OK".
 - **R** = how many must answer a **read**. The reader takes the newest version among the answers.
 
-The key rule: **if R + W > N, every read overlaps with the last successful write in at least one replica**, so it sees the latest value. With N = 3, the classic choice is **W = 2, R = 2**: a majority, called a <Term t="quorum">quorum</Term>.
+The key rule: **if R + W > N, every read overlaps with the last successful write in at least one replica**, so it can pick out the latest value. With N = 3, the classic choice is **W = 2, R = 2**: a majority, called a <Term t="quorum">quorum</Term>.
 
 Why it works: with 3 replicas, a write lands on at least 2 and a read asks at least 2. Two groups of 2 picked from 3 must share at least one replica, and that replica has the latest write.
 
@@ -140,12 +144,23 @@ Try it. Start with N = 5, W = 2, R = 2 (so R + W = 4, not > 5), write once, then
 What to notice:
 
 - With **R + W ≤ N**, some reads hit only replicas the write skipped: **stale reads**.
-- With **R + W > N**, reads are always current, no matter which replicas answer.
+- With **R + W > N**, every read reaches at least one replica that has the last confirmed write.
 - **W = N** makes writes fail as soon as **one** replica is down. **R = 1, W = 1** is fast and always available, but often stale. The numbers are a dial between **consistency, availability and latency**.
 - **"Sync replicas"** stands in for the background processes that fix stale copies:
   - **Read repair:** when a read sees an old version on some replica, it writes the newest one back to it.
   - **Anti-entropy:** a background job compares replicas (using <Term t="merkle-tree">Merkle trees</Term>) and copies missing data.
   - **Hinted handoff:** if a replica is down during a write, another node keeps the write as a "hint" and hands it over when the replica returns.
+
+:::caution[Quorums are not magic]
+**R + W > N** is weaker than "behaves like one copy" ([linearizable](/hld/building-blocks/consistency-and-cap/)):
+
+- While a write is **still in progress**, one reader may see the new value and a later reader the old one.
+- A write that **failed** (reached 1 of the 2 replicas it needed) isn't undone. It may still show up later.
+- Two **concurrent** writes still need a rule, often last-write-wins, which drops one.
+- Some systems let **other** nodes accept a write when the right ones are down (a *sloppy quorum*). Then the read and write groups may not overlap at all.
+
+So quorums are fine for feeds, carts and activity data. For "only one person may get this seat", use a single leader or a consensus-based store.
+:::
 
 ### Tunable per request
 
@@ -159,7 +174,7 @@ Cassandra lets you choose per query: `ONE`, `QUORUM`, `ALL`, and `LOCAL_QUORUM` 
 | Write conflicts | None (one writer) | **Yes**, must resolve | Yes (concurrent writes; usually LWW or <Term t="version-vector">version vectors</Term>) |
 | Failover | Needs promotion | Other leaders keep going | **None needed** |
 | Consistency | Strong on the leader; lag on followers | Eventual | Tunable via R/W |
-| Use for | **Most systems.** Relational DBs | Multi-region writes, offline/collaborative apps | Very high availability and write volume (Cassandra, DynamoDB) |
+| Use for | **Most systems.** Relational DBs | Multi-region writes, offline/collaborative apps | Very high availability and write volume (Cassandra, ScyllaDB) |
 
 <Soundbite>
 "The user database is Postgres with one leader and a synchronous standby in another zone for failover, plus two async read replicas. Because replicas lag, a user's own profile reads go to the leader for a few seconds after they edit it. The activity feed lives in Cassandra with replication factor 3, written and read at QUORUM, so R + W > N."
@@ -201,6 +216,6 @@ Cassandra lets you choose per query: `ONE`, `QUORUM`, `ALL`, and `LOCAL_QUORUM` 
 - Lag breaks **read-your-writes** and **monotonic reads**: read own data from the leader, pin users to a replica.
 - **Failover** risks lost writes and **split brain**; use fencing and a consensus system, or a managed DB.
 - **Multi-leader** = fast local writes per region, but **conflicts** (LWW, merge/CRDTs, or avoid by routing).
-- **Leaderless** quorums: **R + W > N** for fresh reads; read repair, anti-entropy and hinted handoff heal replicas.
+- **Leaderless** quorums: **R + W > N** so reads overlap the last write (still not a single-copy guarantee); read repair, anti-entropy and hinted handoff heal replicas.
 - Replication is **not a backup**.
 </Takeaways>

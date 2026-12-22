@@ -206,6 +206,11 @@ export const GLOSSARY = {
 		def: 'A very popular in-memory key-value store, used mostly as a cache. It answers in well under a millisecond.',
 		link: '/hld/building-blocks/caching/',
 	},
+	valkey: {
+		term: 'Valkey',
+		def: 'An open-source fork of Redis, started in 2024 after Redis changed its licence. It speaks the same commands, so clients work with either.',
+		link: '/hld/building-blocks/caching/',
+	},
 	memcached: {
 		term: 'Memcached',
 		def: 'A simple in-memory cache, older and plainer than Redis. Stores keys and values in RAM, nothing more.',
@@ -329,7 +334,7 @@ export const GLOSSARY = {
 		term: 'OpenAPI',
 		def: 'A standard file format (formerly called Swagger) for describing a REST API: its endpoints, inputs and outputs. Tools turn it into documentation and client code.',
 	},
-	resolver: {
+	'graphql-resolver': {
 		term: 'Resolver',
 		def: 'In GraphQL, the small function that fetches the data for one field. A query runs many resolvers, one per field asked for.',
 	},
@@ -761,6 +766,21 @@ export const GLOSSARY = {
 		term: 'Write-ahead log (WAL)',
 		def: 'Before changing data, the database writes the change to an append-only log on disk. After a crash, it replays the log, so committed changes are never lost.',
 	},
+	mvcc: {
+		term: 'MVCC',
+		def: 'Multi-version concurrency control: an update writes a new version of the row instead of overwriting it, so readers see a stable snapshot and don\'t block writers.',
+		link: '/hld/building-blocks/databases/#isolation-levels',
+	},
+	'write-skew': {
+		term: 'Write skew',
+		def: 'Two transactions read the same data, then each changes a different row. Each is fine alone, but together they break a rule. Only serializable isolation or explicit locks prevent it.',
+		link: '/hld/building-blocks/databases/#isolation-levels',
+	},
+	'distributed-sql': {
+		term: 'Distributed SQL',
+		def: 'Databases with SQL and transactions that split and replicate data across many machines on their own: Spanner, CockroachDB, YugabyteDB, Aurora DSQL.',
+		link: '/hld/building-blocks/databases/#nosql-four-main-families',
+	},
 	'concurrent': {
 		term: 'Concurrent',
 		def: 'Happening at the same time, overlapping. Two users clicking "book" on the same seat within the same millisecond are concurrent requests.',
@@ -943,6 +963,11 @@ export const GLOSSARY = {
 		term: 'Consumer group',
 		def: 'In Kafka, a team of consumers sharing one job. Each message goes to one member of the group; different groups each get their own copy of every message.',
 		link: '/hld/building-blocks/message-queues/#kafka-in-detail',
+	},
+	'share-group': {
+		term: 'Share group',
+		def: 'In Kafka 4.2 and later, a group whose consumers can read from the same partition and acknowledge messages one by one, like a normal work queue. Order is not guaranteed.',
+		link: '/hld/building-blocks/message-queues/#when-you-want-a-plain-queue-on-kafka',
 	},
 	retention: {
 		term: 'Retention',
@@ -1140,6 +1165,11 @@ export const GLOSSARY = {
 		def: 'One counter per node, attached to each version of a value. Comparing two vector clocks tells you whether one version came after the other or whether they were concurrent.',
 		link: '/hld/distributed-systems/time-and-ordering/#vector-clocks-detecting-concurrency',
 	},
+	hlc: {
+		term: 'Hybrid logical clock',
+		def: 'A timestamp made of real time plus a small counter. It stays close to the wall clock but never puts an effect before its cause.',
+		link: '/hld/distributed-systems/time-and-ordering/#hybrid-logical-clocks-close-to-real-time-safe-for-causality',
+	},
 	truetime: {
 		term: 'TrueTime',
 		def: 'Google\'s clock system using GPS and atomic clocks in every data centre. It knows its own error bound, which lets Spanner order transactions globally.',
@@ -1223,8 +1253,8 @@ export const GLOSSARY = {
 		def: 'Data about data: for a photo, its owner, size, upload time and where it is stored, but not the image bytes themselves.',
 	},
 	'object-stores': {
-		term: 'GCS / Azure Blob / R2 / MinIO',
-		def: 'Object storage services like S3: Google Cloud Storage, Microsoft Azure Blob Storage, Cloudflare R2, and MinIO (open-source software you run yourself).',
+		term: 'GCS / Azure Blob / R2 / Ceph / Garage',
+		def: 'Object storage like S3: Google Cloud Storage, Microsoft Azure Blob Storage and Cloudflare R2 are services; Ceph and Garage are open-source software you run yourself. (MinIO was the usual self-hosted choice, but its open-source repository was archived in 2026.)',
 	},
 	'erasure-coding': {
 		term: 'Erasure coding',

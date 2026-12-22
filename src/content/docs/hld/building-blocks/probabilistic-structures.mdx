@@ -1,15 +1,17 @@
 ---
 title: Bloom filters, HyperLogLog and count-min sketch
-description: Trading a little accuracy for huge memory savings. Bloom filters with a live bit-array demo, HyperLogLog for counting unique visitors, count-min sketch for heavy hitters, and where each appears in interviews.
+description: Trading a little accuracy for huge memory savings. Bloom filters, HyperLogLog for counting unique visitors and count-min sketch for heavy hitters, each with a live demo, and where each appears in interviews.
 sidebar:
   order: 15
-minutes: 11
+minutes: 15
 difficulty: intermediate
 priority: deep-dive
 companies: [Google, Meta, Amazon, LinkedIn, Twitter, Cloudflare]
 ---
 
 import BloomFilterViz from '../../../../components/viz/BloomFilterViz.tsx';
+import HyperLogLogViz from '../../../../components/viz/HyperLogLogViz.tsx';
+import CountMinViz from '../../../../components/viz/CountMinViz.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -49,7 +51,7 @@ Where they show up:
 | Use | How |
 |---|---|
 | **Skip disk reads in databases** | Each <Term t="sstable">SSTable</Term> in Cassandra/RocksDB has a Bloom filter; a "no" avoids reading that file ([LSM trees](/hld/building-blocks/databases/)) |
-| **Cache penetration** | Check "does this ID exist?" before hitting the DB for requests with fake IDs ([caching](/hld/building-blocks/caching/)) |
+| **Cache penetration** | Check "does this ID exist?" before hitting the DB for requests with fake IDs ([cache penetration](/hld/building-blocks/cache-eviction-and-invalidation/#cache-penetration)) |
 | **"Already seen" checks** | Web crawler: has this URL been crawled? Feed: has the user seen this post? |
 | **Username availability** | Fast "definitely available"; confirm "maybe taken" in the DB |
 | **Malicious URL lists** | Browsers check a local filter, then confirm with the server only on "maybe" |
@@ -61,6 +63,10 @@ Where they show up:
 **<Term t="hyperloglog">HyperLogLog</Term> (HLL)** estimates distinct counts with about **1–2% error using ~12 KB**, no matter whether the true count is a thousand or a billion.
 
 The intuition: hash each item to a random-looking bit string. Rare patterns indicate many items. If you've seen a hash starting with 20 zeros, you've probably seen around 2²⁰ distinct items, because each extra leading zero is half as likely. HLL makes this reliable by splitting hashes into thousands of buckets and averaging.
+
+This one is real: it hashes that many visitors in your browser and shows the estimate. Try 16 buckets, then 16,384, and press **Different visitors** to see how much the answer jumps around.
+
+<HyperLogLogViz client:visible />
 
 Two more properties make it practical:
 
@@ -78,12 +84,16 @@ Use it for unique visitors, unique searchers, distinct IPs, "people who viewed t
 
 Collisions can only **add** to a counter, never subtract, so the estimate is never too low, and the minimum across rows is usually close. Memory is fixed regardless of how many distinct items there are.
 
+Add a few hundred posts and compare the estimate with the true count. The table here is tiny on purpose, so you can see collisions. Rare hashtags suffer most: sharing a counter with **#cricket** makes a small tag look big.
+
+<CountMinViz client:visible />
+
 Combined with a small **<Term t="heap">heap</Term>** of the current top candidates, it gives **heavy hitters / <Term t="top-k">top-K</Term>**: trending hashtags, most-viewed videos, hottest cache keys, top talkers in network traffic. We use it in the top-K problem.
 
 ## Others worth one sentence each
 
 - **<Term t="skip-list">Skip list</Term>:** a sorted linked list with "express lanes" for O(log n) search; Redis sorted sets use one (leaderboards).
-- **<Term t="merkle-tree">Merkle tree</Term>:** a tree of hashes; compare two replicas by comparing root hashes and descending only into differing branches (anti-entropy in Cassandra/DynamoDB, Git, blockchains).
+- **<Term t="merkle-tree">Merkle tree</Term>:** a tree of hashes; compare two replicas by comparing root hashes and descending only into differing branches (anti-entropy in Cassandra, Git, blockchains).
 - **Reservoir sampling:** keep a uniform random sample of a <Term t="data-stream">stream</Term> of unknown length.
 - **T-digest:** accurate <Term t="percentile">percentiles</Term> (p99 latency) from a stream, mergeable across servers.
 
@@ -104,7 +114,7 @@ Combined with a small **<Term t="heap">heap</Term>** of the current top candidat
 	items={[
 		{ q: "Can you remove an item from a Bloom filter?", a: "Not from a plain one, because clearing a bit may remove other items. Use a **counting Bloom filter** or a **cuckoo filter**, or rebuild periodically." },
 		{ q: "How big a Bloom filter for 100 million URLs at 1% false positives?", a: "About **10 bits per item**: 1 billion bits ≈ 120 MB, with about 7 hash functions." },
-		{ q: "Why can't you add daily HyperLogLog counts to get weekly uniques?", a: "The same users appear on several days, so adding counts double-counts them. **Merge** the daily sketches instead; HLL merges are exact unions." },
+		{ q: "Why can't you add daily HyperLogLog counts to get weekly uniques?", a: "The same users appear on several days, so adding counts double-counts them. **Merge** the daily sketches instead: the result is the same sketch you'd get by feeding it all seven days." },
 		{ q: "How do you find the top 10 hashtags in a stream of billions?", a: "Each worker keeps a **count-min sketch** plus a small heap of candidates per time window; merge workers' results. Exact counts per tag would need memory for every tag ever seen." },
 	]}
 />

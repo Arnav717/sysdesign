@@ -85,7 +85,7 @@ The **consistency** question is the most important one. Big systems keep **copie
 
 Quick math turns "lots of users" into numbers that guide your choices. You want three numbers: **requests per second (<Term t="qps">QPS</Term>)**, **storage**, and sometimes **<Term t="bandwidth">bandwidth</Term>**.
 
-> 200M daily users × 2 tweets each = 400M tweets/day. A day is about 100,000 seconds, so that's about **4,000 writes per second**. With 100 reads per write, that's **400,000 reads per second**. That much read traffic needs caching.
+> 200M daily users × 2 tweets each = 400M tweets/day. A day is about 100,000 seconds, so that's about **4,000 writes per second**. With 100 reads per write, that's **400,000 tweets read per second**, or about 20,000 timeline requests if each one loads 20 tweets. That much read traffic needs caching.
 
 The last sentence is the point. **An estimate is only useful if it leads to a decision.** If the numbers are small, say so and skip ahead: "This is about 50 requests per second, so one database is fine."
 
@@ -130,14 +130,14 @@ The most powerful habit here is to **walk a real request through your diagram**.
 <FlowAnimation
 	client:visible
 	title="Walking a request: load the home timeline"
-	width={720}
-	height={250}
+	width={800}
+	height={260}
 	nodes={[
 		{ id: 'client', label: 'Mobile app', x: 70, y: 125, kind: 'client' },
-		{ id: 'lb', label: 'Load balancer', x: 220, y: 125, kind: 'lb' },
-		{ id: 'api', label: 'Timeline service', x: 380, y: 125, kind: 'server' },
-		{ id: 'cache', label: 'Cache', sub: 'Redis', x: 560, y: 55, kind: 'cache' },
-		{ id: 'db', label: 'Tweets DB', x: 560, y: 195, kind: 'db' },
+		{ id: 'lb', label: 'Load balancer', x: 245, y: 125, kind: 'lb' },
+		{ id: 'api', label: 'Timeline service', x: 440, y: 125, kind: 'server' },
+		{ id: 'cache', label: 'Cache', sub: 'Redis', x: 670, y: 45, kind: 'cache' },
+		{ id: 'db', label: 'Tweets DB', x: 670, y: 205, kind: 'db' },
 	]}
 	edges={[['client', 'lb'], ['lb', 'api'], ['api', 'cache'], ['api', 'db']]}
 	steps={[
@@ -160,7 +160,7 @@ Your simple design works but won't meet the non-functional requirements yet. Now
 
 How to find what to dive into:
 
-1. **Go back to your non-functional requirements.** "We said timeline in under 200 ms. Right now we query the database on every request. At 400K reads/sec, that won't work."
+1. **Go back to your non-functional requirements.** "We said timeline in under 200 ms. Right now we query the database on every request. At 400K tweet reads/sec, that won't work."
 2. **Look for <Term t="spof">single points of failure</Term>.** "If this one database dies, everything stops."
 3. **Look for <Term t="hot-spot">hot spots</Term>.** "A celebrity with 100M followers posts a tweet. What happens?"
 4. **Ask the interviewer.** "I see three areas worth going deeper: timeline speed, celebrity posts, and storage growth. Which interests you most?"

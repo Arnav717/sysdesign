@@ -219,6 +219,8 @@ The three versions say the same things. They differ in **how many requests can s
 
 For interviews: say **HTTP/2** between services and to browsers by default; mention **HTTP/3** when the users are on mobile or patchy networks.
 
+How does a browser know a site supports HTTP/3? It usually connects with HTTP/2 first, and the response carries an `Alt-Svc` header saying "I also speak HTTP/3". Later requests switch over. A newer DNS record type (`HTTPS`) can say so before the first connection. Some company networks block UDP, so servers always keep HTTP/2 as a fallback.
+
 ### Keep-alive and connection pooling
 
 Handshakes are expensive, so **don't repeat them**.

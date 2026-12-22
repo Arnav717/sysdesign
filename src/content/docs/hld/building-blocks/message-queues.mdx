@@ -3,13 +3,14 @@ title: Message queues and streams
 description: Doing work asynchronously. Queues vs pub/sub vs logs, Kafka topics, partitions, offsets and consumer groups, ordering, delivery guarantees (at-most, at-least, exactly-once), retries, dead-letter queues and back-pressure.
 sidebar:
   order: 9
-minutes: 12
+minutes: 15
 difficulty: intermediate
 priority: must-know
 companies: [Amazon, LinkedIn, Uber, Netflix, Flipkart, Swiggy, Zomato, PhonePe]
 ---
 
 import FlowAnimation from '../../../../components/viz/FlowAnimation.tsx';
+import KafkaSim from '../../../../components/viz/KafkaSim.tsx';
 import Quiz from '../../../../components/viz/Quiz.tsx';
 import Soundbite from '../../../../components/lesson/Soundbite.astro';
 import Takeaways from '../../../../components/lesson/Takeaways.astro';
@@ -79,8 +80,8 @@ Messaging systems come in three shapes, and the difference is **who gets each me
 | | Work queue | Pub/sub | Log / stream |
 |---|---|---|---|
 | Each message goes to | **One** consumer | **Every** subscriber | Every **consumer group** (one member per group) |
-| After consuming | Deleted | Gone (if nobody's listening, lost) | **Kept** until retention expires |
-| Replay old messages | No | No | **Yes** |
+| After consuming | Deleted | Depends: Redis pub/sub keeps nothing, so an offline subscriber misses it. SNS and Google Pub/Sub keep retrying each subscriber | **Kept** until retention expires |
+| Replay old messages | No | Usually no | **Yes** |
 | Ordering | Mostly none (FIFO queues exist, slower) | None | **Per partition** |
 | Throughput | High | High | **Very high** (millions/s) |
 | Examples | <Term t="sqs">SQS</Term>, <Term t="rabbitmq">RabbitMQ</Term>, <Term t="celery">Celery</Term> | SNS, Redis pub/sub, <Term t="gcp-pubsub">Google Pub/Sub</Term> | **<Term t="kafka">Kafka</Term>**, <Term t="kafka-like">Kinesis, Pulsar, Redpanda</Term> |
@@ -99,9 +100,27 @@ Kafka is the default "stream" answer in interviews, so learn its vocabulary.
 - **<Term t="replication">Replication</Term>:** each partition has a leader and followers on other brokers. Producers can wait for <Term t="acks">`acks=all`</Term> so a write survives a broker loss.
 - **<Term t="retention">Retention</Term>:** events are kept for a time (e.g. 7 days) or forever with **compaction** (keep only the latest value per key).
 
+### Try it: partitions, consumers and lag
+
+Six messages arrive per tick, and each consumer can handle two. Press Play, then add consumers until the lag stops growing.
+
+<KafkaSim client:visible />
+
+Things to try:
+
+- **4 partitions, 2 consumers:** lag grows. Go to 3 consumers, and one of them still has two partitions, so it falls behind while the others are fine. Load is shared by **whole partitions**, not by message.
+- **2 partitions, 6 consumers:** four sit idle, and lag still grows. The partition count is the ceiling.
+- **Hot key on:** half the traffic lands in one partition. No number of consumers fixes that.
+
 ### Ordering
 
 **Kafka only guarantees order within a partition.** If ordering matters for an entity (all updates to one order, all messages in one chat), make that entity's ID the **message key**. Never assume global order across a topic.
+
+One trap: the partition is chosen with `hash(key) % partitions`. If you **add partitions later**, keys move to different partitions, and an order's new events can be processed before its old ones. Create topics with room to grow (say 3× the consumers you need today) instead of planning to add partitions.
+
+### When you want a plain queue on Kafka
+
+Sometimes you don't need ordering, just many workers taking jobs. Kafka 4.2 (2026) made **<Term t="share-group">share groups</Term>** production-ready: consumers in a share group can read from the **same** partition and acknowledge messages one by one, like SQS or RabbitMQ. You can run more consumers than partitions, and you give up ordering.
 
 ## Delivery guarantees
 
@@ -117,6 +136,7 @@ True exactly-once delivery across arbitrary systems isn't achievable over an unr
 
 ```sql
 -- Record which messages we've handled, in the same transaction as the work.
+BEGIN;
 INSERT INTO processed_messages (message_id) VALUES ('evt_7f3a');  -- unique key: fails on a duplicate
 UPDATE wallets SET balance = balance + 500 WHERE user_id = 42;
 COMMIT;
@@ -164,7 +184,7 @@ Fix: the **<Term t="outbox">outbox pattern</Term>**. Write the event into an `ou
 	items={[
 		{ q: "A consumer crashes after processing but before acknowledging. What happens?", a: "The message is **delivered again**. That's at-least-once delivery, so consumers must be **idempotent**: dedupe on a message ID or make the operation safe to repeat." },
 		{ q: "How do you keep events for the same order in sequence in Kafka?", a: "Use the **order ID as the partition key**. Kafka only guarantees order within a partition, and one consumer in a group reads each partition." },
-		{ q: "Consumers are falling behind (lag growing). What do you do?", a: "Add consumers, up to the **number of partitions**; add partitions if needed; batch work; move slow side-effects out of the hot path; check for a poison message being retried forever (send it to a **DLQ**)." },
+		{ q: "Consumers are falling behind (lag growing). What do you do?", a: "Add consumers, up to the **number of partitions**; add partitions if needed (knowing that this breaks per-key order for a while); batch work; move slow side-effects out of the hot path; check for a poison message being retried forever (send it to a **DLQ**)." },
 		{ q: "How do you write to the database and publish an event without losing either?", a: "The **outbox pattern**: write the row and an outbox record in the same DB transaction; a relay (or CDC) publishes outbox records to the queue. Never write to the DB and the queue as two separate steps." },
 	]}
 />
