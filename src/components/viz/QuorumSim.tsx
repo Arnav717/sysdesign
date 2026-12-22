@@ -146,7 +146,7 @@ export default function QuorumSim() {
 						<span style={{ fontFamily: 'var(--sl-font-mono)', width: 12 }}>{r}</span>
 					</label>
 					<span style={{ fontFamily: 'var(--sl-font-mono)', color: strong ? 'var(--sd-green)' : 'var(--sd-amber)' }}>
-						R + W = {r + w} {strong ? '>' : '≤'} N → {strong ? 'every read sees the last write' : 'stale reads possible'}
+						R + W = {r + w} {strong ? '>' : '≤'} N → {strong ? 'every read overlaps the last write' : 'stale reads possible'}
 					</span>
 				</div>
 			</div>

@@ -86,15 +86,15 @@ export default function EstimationCalc() {
 				</div>
 				<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
 					<Out label="Write QPS (avg)" value={fmtNum(wqps)} math={`${fmtNum(writesDay)}/day ÷ ~100K s`} />
-					<Out label="Read QPS (avg)" value={fmtNum(rqps)} math={`${fmtNum(wqps)} × ${v.ratio}`} />
-					<Out label="Peak read QPS" value={fmtNum(rqps * v.peak)} math={`${fmtNum(rqps)} × ${v.peak}`} />
+					<Out label="Items read / s (avg)" value={fmtNum(rqps)} math={`${fmtNum(wqps)} × ${v.ratio}`} />
+					<Out label="Items read / s (peak)" value={fmtNum(rqps * v.peak)} math={`${fmtNum(rqps)} × ${v.peak}`} />
 					<Out label="New data per day" value={fmtBytes(perDay)} math={`${fmtNum(writesDay)} × ${fmtBytes(v.size)}`} />
 					<Out label={`Total storage (${v.years}y, ×${v.replicas})`} value={fmtBytes(total)} math={`per day × 365 × ${v.years} × ${v.replicas}`} />
-					<Out label="Read bandwidth (avg)" value={`${fmtBytes(rqps * v.size)}/s`} math={`read QPS × item size`} />
+					<Out label="Read bandwidth (avg)" value={`${fmtBytes(rqps * v.size)}/s`} math={`items read/s × item size`} />
 				</div>
 			</div>
 			<div className="viz-foot">
-				Tip: a day has 86,400 seconds. Round it to <strong>100,000</strong> in the interview. So <em>1 million requests per day ≈ 10 per second</em>.
+				Tip: a day has 86,400 seconds. Round it to <strong>100,000</strong> in the interview. So <em>1 million requests per day ≈ 10 per second</em>. Reads count items: if one request returns a page of 20, divide by 20 to get requests.
 			</div>
 		</div>
 	);

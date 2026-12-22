@@ -692,6 +692,114 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	text-align: right;
 }
 
+/* Cluster simulator: five node cards with the network link between the two sides */
+.cl-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr)) 1.25rem repeat(3, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+.viz .cl-node {
+	display: grid;
+	gap: 0.2rem;
+	align-content: start;
+	justify-items: center;
+	padding: 0.6rem 0.25rem;
+	border-width: 1.5px;
+	font-weight: 400;
+	font-size: 0.75rem;
+}
+.cl-node strong {
+	font-size: 0.875rem;
+}
+.cl-term {
+	font-family: var(--sl-font-mono);
+	font-size: 0.6875rem;
+	color: var(--sd-faint);
+}
+.cl-log {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 3px;
+	min-height: 2.9rem;
+	align-content: flex-start;
+	margin-top: 0.25rem;
+}
+.cl-log i {
+	font: 500 0.6875rem var(--sl-font-mono);
+	padding: 0.05rem 0.3rem;
+	border: 1px dashed var(--sd-amber);
+	border-radius: 4px;
+	color: var(--sd-amber);
+}
+.cl-log i[data-ok='true'] {
+	border: 1px solid var(--sd-line-strong);
+	background: var(--sd-line-strong);
+	color: var(--sd-white);
+}
+.cl-link {
+	justify-self: center;
+	width: 0;
+	border-left: 2px solid transparent;
+}
+.cl-link[data-cut='true'] {
+	border-left: 2px dashed var(--sd-red);
+}
+
+/* Clock comparison, Kafka lag, shard load, availability rows */
+.ck-rows {
+	display: grid;
+	border-top: 1px solid var(--sd-line);
+	font-size: 0.8125rem;
+}
+.ck-row {
+	display: grid;
+	grid-template-columns: 11rem 12rem 1fr;
+	gap: 0.25rem 1rem;
+	padding: 0.55rem 0;
+	border-bottom: 1px solid var(--sd-line);
+}
+.ck-stamp {
+	font-family: var(--sl-font-mono);
+	color: var(--sd-dim);
+}
+.kf-row {
+	display: grid;
+	grid-template-columns: 2rem 1fr 3rem;
+	gap: 0.6rem;
+	align-items: center;
+	font-family: var(--sl-font-mono);
+	font-size: 0.75rem;
+}
+.kf-p {
+	color: var(--sd-dim);
+}
+.kf-bar {
+	display: flex;
+	gap: 2px;
+	align-items: center;
+	height: 1.1rem;
+	padding: 0 3px;
+	background: var(--sd-bg);
+	border-radius: 4px;
+	overflow: hidden;
+}
+.kf-bar i {
+	flex: 0 1 10px;
+	height: 0.7rem;
+	border-radius: 2px;
+}
+.av-row {
+	display: grid;
+	grid-template-columns: 1fr auto auto 6.5rem;
+	gap: 0.5rem 1.25rem;
+	align-items: center;
+	padding: 0.55rem 0.75rem;
+	border: 1px solid var(--sd-line);
+	border-radius: 6px;
+	font-size: 0.8125rem;
+}
+
 /* ───────── Phones ───────── */
 @media (max-width: 40rem) {
 	.viz {
@@ -726,6 +834,19 @@ starlight-tabs [role='tab'][aria-selected='true'] {
 	.lb-bars {
 		grid-column: 1 / -1;
 		grid-row: 2;
+	}
+	.cl-grid {
+		gap: 0.25rem;
+		grid-template-columns: repeat(2, minmax(0, 1fr)) 0.5rem repeat(3, minmax(0, 1fr));
+	}
+	.viz .cl-node {
+		font-size: 0.6875rem;
+	}
+	.ck-row {
+		grid-template-columns: 1fr;
+	}
+	.av-row {
+		grid-template-columns: 1fr auto;
 	}
 	.lb-stat {
 		display: flex;

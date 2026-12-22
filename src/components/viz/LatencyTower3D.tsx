@@ -10,7 +10,7 @@ const ITEMS: Item[] = [
 	{ name: 'L1 CPU cache', short: 'L1', ns: 1, where: 'Inside the CPU core', note: 'Fastest memory there is. Tiny (tens of KB).' },
 	{ name: 'L2 CPU cache', short: 'L2', ns: 4, where: 'Inside the CPU', note: 'Still on the chip. A few MB.' },
 	{ name: 'RAM read', short: 'RAM', ns: 100, where: 'Same machine', note: 'An in-process cache (a HashMap in your app) lives here.' },
-	{ name: 'SSD random read', short: 'SSD', ns: 20_000, where: 'Same machine', note: 'Fast for disk, but 200× slower than RAM.' },
+	{ name: 'SSD random read', short: 'SSD', ns: 100_000, where: 'Same machine', note: 'Fast for disk, but about 1,000× slower than RAM.' },
 	{ name: 'Network round trip, same data center', short: 'DC net', ns: 500_000, where: 'Another server nearby', note: 'A Redis or Memcached GET costs about this. Data is in RAM, the network is the slow part.' },
 	{ name: 'Database query (indexed, from disk)', short: 'DB', ns: 3_000_000, where: 'Database server', note: 'Network + query parsing + disk. Caches exist to skip this.' },
 	{ name: 'HDD seek', short: 'HDD', ns: 10_000_000, where: 'Spinning disk', note: 'Why old databases worked so hard to avoid random reads.' },

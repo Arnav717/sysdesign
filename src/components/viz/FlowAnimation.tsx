@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 
 export type FlowNode = {
 	id: string;
@@ -87,6 +87,10 @@ const SPEEDS = [0.5, 1, 2];
 
 const NODE_W = 120;
 const NODE_H = 52;
+/** Box width: as given, or wide enough that a long name clears the icon. */
+const nodeW = (n: FlowNode) => n.w ?? Math.max(NODE_W, n.label.length * 7 + 44);
+/** Badge pill width: fits the text (bold 10.5px, about 7.2px a letter) with a sensible minimum. */
+const badgeW = (text: string) => Math.max(64, text.length * 7.2 + 18);
 
 /** Start/end the packet just outside each node's box so it never covers a label. */
 function packetPath(a?: FlowNode, b?: FlowNode) {
@@ -100,15 +104,44 @@ function packetPath(a?: FlowNode, b?: FlowNode) {
 	const len = Math.hypot(dx, dy) || 1;
 	const ux = dx / len;
 	const uy = dy / len;
-	const edge = (n: FlowNode) => {
-		const hw = (n.w ?? NODE_W) / 2 + 12;
-		const hh = NODE_H / 2 + 12;
+	const edge = (n: FlowNode, gap = 12) => {
+		const hw = nodeW(n) / 2 + gap;
+		const hh = NODE_H / 2 + gap;
 		return Math.min(ux === 0 ? Infinity : hw / Math.abs(ux), uy === 0 ? Infinity : hh / Math.abs(uy));
 	};
 	const ta = edge(a);
 	const tb = edge(b);
-	if (ta + tb >= len) return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+	if (ta + tb >= len) {
+		// Boxes too close for a trip: show the packet in the middle of the gap.
+		const mid = (edge(a, 0) + len - edge(b, 0)) / 2;
+		return { x1: a.x + ux * mid, y1: a.y + uy * mid, x2: a.x + ux * mid, y2: a.y + uy * mid };
+	}
 	return { x1: a.x + ux * ta, y1: a.y + uy * ta, x2: b.x - ux * tb, y2: b.y - uy * tb };
+}
+
+type Rect = { l: number; r: number; t: number; b: number };
+const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+
+/**
+ * Where the step label rests: near the middle of the arrow, at the first spot that
+ * covers no box or badge. If every spot is taken, the least covered one wins.
+ */
+function labelSpot(p: { x1: number; y1: number; x2: number; y2: number }, w: number, taken: Rect[]) {
+	const level = Math.abs(p.y2 - p.y1) <= 24;
+	const lifts = level ? [-18, 18, -38, 38, -58] : [0, -20, 20, -38, 38];
+	let best = { x: 0, y: 0 };
+	let least = Infinity;
+	for (const lift of lifts) {
+		for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+			const x = p.x1 + (p.x2 - p.x1) * t;
+			const y = p.y1 + (p.y2 - p.y1) * t + lift;
+			const me = { l: x - w / 2, r: x + w / 2, t: y - 9, b: y + 9 };
+			const covered = taken.reduce((sum, r) => sum + overlap(me, r), 0);
+			if (covered < least) { least = covered; best = { x, y }; }
+			if (covered === 0) return best;
+		}
+	}
+	return best;
 }
 
 export default function FlowAnimation({
@@ -136,7 +169,7 @@ export default function FlowAnimation({
 	// diagram fills narrow screens instead of shrinking empty margins with it.
 	const box = useMemo(() => {
 		if (!nodes.length) return { x: 0, y: 0, w: width, h: height };
-		const xs = nodes.flatMap((n) => [n.x - (n.w ?? NODE_W) / 2, n.x + (n.w ?? NODE_W) / 2]);
+		const xs = nodes.flatMap((n) => [n.x - nodeW(n) / 2, n.x + nodeW(n) / 2]);
 		const ys = nodes.flatMap((n) => [n.y - NODE_H / 2, n.y + NODE_H / 2]);
 		const x = Math.max(0, Math.min(...xs) - 16);
 		const y = Math.max(0, Math.min(...ys) - 44);
@@ -184,8 +217,18 @@ export default function FlowAnimation({
 	const to = step?.to ? byId[step.to] : undefined;
 	const path = packetPath(from, to);
 	const tone = TONE[step?.tone ?? 'accent'];
+	const labelW = (step?.label?.length ?? 0) * 6.3 + 12;
+	const spot = path && (from === to ? { x: path.x2, y: path.y2 - 20 } : labelSpot(path, labelW, [{ l: path.x2 - 9, r: path.x2 + 9, t: path.y2 - 9, b: path.y2 + 9 }, ...nodes.flatMap((n) => {
+		const hw = nodeW(n) / 2;
+		const badge = step?.badges?.[n.id];
+		const bw = badge ? badgeW(badge.text) / 2 : 0;
+		const boxes = [{ l: n.x - hw, r: n.x + hw, t: n.y - NODE_H / 2, b: n.y + NODE_H / 2 }];
+		if (badge) boxes.push({ l: n.x - bw, r: n.x + bw, t: n.y - NODE_H / 2 - 16, b: n.y - NODE_H / 2 + 8 });
+		return boxes;
+	})]));
 
 	return (
+		<MotionConfig reducedMotion="user">
 		<div className="viz flow not-content" ref={frame} tabIndex={0} onKeyDown={onKey} aria-label={`${title}. Use left and right arrow keys to step.`}>
 			<div className="viz-head">
 				<span>{title}</span>
@@ -234,11 +277,11 @@ export default function FlowAnimation({
 						);
 					})}
 					{nodes.map((n) => {
-						const w = n.w ?? NODE_W;
+						const w = nodeW(n);
 						const isActive = step?.active?.includes(n.id) || step?.from === n.id || step?.to === n.id;
 						const badge = step?.badges?.[n.id];
 						return (
-							<g key={n.id} transform={`translate(${n.x - w / 2}, ${n.y - NODE_H / 2})`}>
+							<g key={n.id} className="flow-node" transform={`translate(${n.x - w / 2}, ${n.y - NODE_H / 2})`}>
 								<rect
 									width={w}
 									height={NODE_H}
@@ -262,15 +305,16 @@ export default function FlowAnimation({
 								<AnimatePresence>
 									{badge && (
 										<motion.g
+											className="flow-badge"
 											key={badge.text + i}
 											initial={{ opacity: 0, y: 6 }}
 											animate={{ opacity: 1, y: 0 }}
 											exit={{ opacity: 0 }}
 										>
 											<rect
-												x={w / 2 - 32}
+												x={w / 2 - badgeW(badge.text) / 2}
 												y={-14}
-												width={64}
+												width={badgeW(badge.text)}
 												height={20}
 												rx={10}
 												fill="#0a0a0a"
@@ -294,17 +338,20 @@ export default function FlowAnimation({
 						>
 							<circle r={7} fill={tone} />
 							<circle r={13} fill={tone} opacity={0.18} />
-							{step.label && (
-								<text y={-16} textAnchor="middle" fontSize={11} fontWeight={600} fill={tone}>
-									{step.label}
-								</text>
-							)}
+						</motion.g>
+					)}
+					{spot && step.label && (
+						<motion.g key={`l-${sIdx}-${i}`} className="flow-label" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+							<rect x={spot.x - labelW / 2} y={spot.y - 9} width={labelW} height={18} rx={5} fill="#111" />
+							<text x={spot.x} y={spot.y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={tone}>
+								{step.label}
+							</text>
 						</motion.g>
 					)}
 				</svg>
 			</div>
 			<div className="viz-foot">
-				<div className="flow-main">
+				<div className="flow-main" aria-live={playing ? 'off' : 'polite'}>
 					<AnimatePresence mode="wait">
 						<motion.div
 							key={`${sIdx}-${i}`}
@@ -354,5 +401,6 @@ export default function FlowAnimation({
 				</div>
 			</div>
 		</div>
+		</MotionConfig>
 	);
 }

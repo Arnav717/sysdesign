@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-type Algo = 'Round robin' | 'Random' | 'Least connections';
+type Algo = 'Round robin' | 'Random' | 'Two choices' | 'Least connections';
 type Job = { arr: number; rem: number };
 type Run = { servers: Job[][]; done: number[]; rr: number; seed: number };
 
-const ALGOS: Algo[] = ['Round robin', 'Random', 'Least connections'];
+const ALGOS: Algo[] = ['Round robin', 'Random', 'Two choices', 'Least connections'];
 const NAMES = ['A', 'B', 'C'];
 /** Each server works on this many requests at once; the rest wait in its queue. */
 const WORKERS = 2;
@@ -21,6 +21,7 @@ function rand(seed: number) {
 	return [((t ^ (t >>> 14)) >>> 0) / 4294967296, seed] as const;
 }
 
+const freshAll = () => Object.fromEntries(ALGOS.map((a) => [a, fresh()])) as Record<Algo, Run>;
 const fresh = (): Run => ({ servers: [[], [], []], done: [], rr: 0, seed: 7 });
 
 function step(run: Run, algo: Algo, t: number, arrivals: number, slow: boolean): Run {
@@ -44,6 +45,14 @@ function step(run: Run, algo: Algo, t: number, arrivals: number, slow: boolean):
 			const [r, next] = rand(seed);
 			seed = next;
 			pick = Math.floor(r * 3);
+		} else if (algo === 'Two choices') {
+			// Look at two different random servers and take the shorter queue.
+			const [r1, s1] = rand(seed);
+			const [r2, s2] = rand(s1);
+			seed = s2;
+			const a1 = Math.floor(r1 * 3);
+			const a2 = (a1 + 1 + Math.floor(r2 * 2)) % 3;
+			pick = servers[a2].length < servers[a1].length ? a2 : a1;
 		} else {
 			const min = Math.min(...servers.map((j) => j.length));
 			// tie-break by rotating, so equal servers share the load
@@ -66,18 +75,14 @@ export default function LoadBalancerSim() {
 	const [busy, setBusy] = useState(false);
 	const [playing, setPlaying] = useState(false);
 	const [t, setT] = useState(0);
-	const [runs, setRuns] = useState<Record<Algo, Run>>(() => ({
-		'Round robin': fresh(),
-		Random: fresh(),
-		'Least connections': fresh(),
-	}));
+	const [runs, setRuns] = useState<Record<Algo, Run>>(freshAll);
 	const cfg = useRef({ slow, busy });
 	cfg.current = { slow, busy };
 
 	const reset = () => {
 		setPlaying(false);
 		setT(0);
-		setRuns({ 'Round robin': fresh(), Random: fresh(), 'Least connections': fresh() });
+		setRuns(freshAll());
 	};
 
 	useEffect(() => {
@@ -116,7 +121,7 @@ export default function LoadBalancerSim() {
 	return (
 		<div className="viz not-content">
 			<div className="viz-head">
-				<span>Load balancer · same traffic, three algorithms</span>
+				<span>Load balancer · same traffic, four algorithms</span>
 				<span>{t === 0 ? 'press Play' : `${(t * TICK_MS) / 1000}s simulated`}</span>
 			</div>
 			<div className="viz-body" style={{ display: 'grid', gap: '1rem' }}>
